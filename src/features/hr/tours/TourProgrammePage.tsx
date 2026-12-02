@@ -18,7 +18,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ConfirmDialog, EmptyState, ErrorState, PageHeader, SearchInput, TableSkeleton } from '@/components/common';
+import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, SearchInput, TableSkeleton } from '@/components/common';
 import { FilterSelect } from '@/features/admin/users/UsersPage';
 
 const MODULE = 'hr.tours';
@@ -263,40 +263,49 @@ function TourForm({ tour, onClose, onSaved }: { tour: Tour | null; onClose: () =
   }
 
   const input = (k: keyof FormValues, props: Record<string, unknown> = {}) =>
-    f && <Input value={f[k]} onChange={(e) => set(k, e.target.value)} className="h-9 border-0 bg-transparent shadow-none focus-visible:ring-1" {...props} />;
-  const area = (k: keyof FormValues, rows = 2) =>
-    f && <Textarea rows={rows} value={f[k]} onChange={(e) => set(k, e.target.value)} className="min-h-0 border-0 bg-transparent shadow-none focus-visible:ring-1" />;
+    f && <Input value={f[k]} onChange={(e) => set(k, e.target.value)} className="h-9" {...props} />;
+  // Starts as tall as a one-line box and grows with what is typed.
+  const area = (k: keyof FormValues, placeholder?: string) =>
+    f && <Textarea rows={1} value={f[k]} placeholder={placeholder} onChange={(e) => set(k, e.target.value)} className={AREA} />;
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent className="max-h-[94vh] max-w-3xl overflow-y-auto">
-        <DialogHeader className="items-center text-center">
-          <DialogTitle className="text-xl tracking-tight">TOUR PROGRAMME – INTIMATION</DialogTitle>
-          <DialogDescription>{tour ? `${tour.tour_no} · edit until HR decides it` : 'Liaison Manager | Diwakar Renewable & Infra Pvt. Ltd.'}</DialogDescription>
+        <DialogHeader>
+          <DialogTitle>{tour ? `Edit ${tour.tour_no}` : 'Tour Programme – Intimation'}</DialogTitle>
+          <DialogDescription>
+            {tour ? 'You can change it until HR decides it.' : 'Tell HR about a work trip before you go. Fields marked * are required.'}
+          </DialogDescription>
         </DialogHeader>
         {!f ? <TableSkeleton rows={6} cols={2} /> : (
-          <>
-            <FormGrid>
-              <Pair label="Employee Name" required>{input('employee_name', { maxLength: 120 })}</Pair>
-              <Pair label="Date of Intimation"><span className="px-3 text-sm">{fmtDate(tour?.intimation_date ?? defaults.data?.today ?? todayIST())}</span></Pair>
-              <Pair label="Tour From" required>{input('tour_from', { maxLength: 200, placeholder: 'e.g. Jaipur office' })}</Pair>
-              <Pair label="Tour To" required>{input('tour_to', { maxLength: 200, placeholder: 'e.g. Sadas plant' })}</Pair>
-              <Pair label="Departure Date & Time" required>{input('departure_at', { type: 'datetime-local' })}</Pair>
-              <Pair label="Return Date & Time" required>{input('return_at', { type: 'datetime-local', min: f.departure_at || undefined })}</Pair>
-              <Pair label="Destination / City" required>{input('destination', { maxLength: 200 })}</Pair>
-              <Pair label="Mode of Travel" required>
+          <div className="grid gap-5">
+            <Section title="Employee & trip">
+              <Field label="Employee name" required>{input('employee_name', { maxLength: 120 })}</Field>
+              <Field label="Date of intimation">
+                <Input value={fmtDate(tour?.intimation_date ?? defaults.data?.today ?? todayIST())} disabled className="h-9" />
+              </Field>
+              <Field label="Tour from" required>{input('tour_from', { maxLength: 200, placeholder: 'e.g. Jaipur office' })}</Field>
+              <Field label="Tour to" required>{input('tour_to', { maxLength: 200, placeholder: 'e.g. Sadas plant' })}</Field>
+              <Field label="Departure date & time" required>{input('departure_at', { type: 'datetime-local' })}</Field>
+              <Field label="Return date & time" required>{input('return_at', { type: 'datetime-local', min: f.departure_at || undefined })}</Field>
+              <Field label="Destination / city" required>{input('destination', { maxLength: 200, placeholder: 'e.g. Sadas' })}</Field>
+              <Field label="Mode of travel" required>
                 {input('travel_mode', { maxLength: 60, list: 'tour-modes', placeholder: 'Train, bus, car…' })}
                 <datalist id="tour-modes">{MODES.map((m) => <option key={m} value={m} />)}</datalist>
-              </Pair>
-              <Wide label="Purpose of Tour" required>{area('purpose')}</Wide>
-              <Wide label="Planned Meetings / Offices / Sites">{area('planned_meetings', 3)}</Wide>
-              <Wide label="Expected Work / Outcome">{area('expected_outcome', 3)}</Wide>
-              <Wide label="Hotel / Stay Details (if any)">{area('stay_details')}</Wide>
-              <Wide label="Contact During Tour">{input('contact', { maxLength: 200, placeholder: 'Phone number' })}</Wide>
-              <Wide label="Remarks">{area('remarks')}</Wide>
-            </FormGrid>
-            <p className="text-sm"><b>Intimation:</b> I am submitting the above tour programme for information and approval.</p>
-          </>
+              </Field>
+            </Section>
+            <Section title="Plan">
+              <Field label="Purpose of tour" required className="sm:col-span-2">{area('purpose', 'Why the trip is needed')}</Field>
+              <Field label="Planned meetings / offices / sites">{area('planned_meetings', 'Whom and where you will meet')}</Field>
+              <Field label="Expected work / outcome">{area('expected_outcome', 'What should be done by the end')}</Field>
+              <Field label="Hotel / stay details (if any)">{area('stay_details', 'Hotel name and place')}</Field>
+              <Field label="Contact during tour">{input('contact', { maxLength: 200, placeholder: 'Phone number', inputMode: 'tel' })}</Field>
+              <Field label="Remarks" className="sm:col-span-2">{area('remarks')}</Field>
+            </Section>
+            <p className="rounded-lg border border-primary/20 bg-primary-soft/60 px-3 py-2 text-sm">
+              <span className="font-semibold">Intimation:</span> I am submitting the above tour programme for information and approval.
+            </p>
+          </div>
         )}
         <DialogFooter className="gap-2">
           <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
@@ -309,15 +318,27 @@ function TourForm({ tour, onClose, onSaved }: { tour: Tour | null; onClose: () =
   );
 }
 
-const LABEL = 'bg-[#e8eef7] px-3 py-2.5 text-xs font-semibold text-slate-800';
+const AREA = 'min-h-9 max-h-40 resize-none py-1.5 leading-6 [field-sizing:content]';
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="grid gap-3">
+      <h3 className="border-b pb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
+      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">{children}</div>
+    </section>
+  );
+}
+
+// The read-only form (detail view), in the site's table colours.
+const LABEL = 'bg-slate-50 px-3 py-2.5 text-xs font-semibold text-muted-foreground';
 
 function FormGrid({ children }: { children: ReactNode }) {
-  return <div className="grid grid-cols-1 overflow-hidden rounded-md border border-slate-300 sm:grid-cols-2 [&>*]:border-b [&>*]:border-slate-300 [&>*:last-child]:border-b-0">{children}</div>;
+  return <div className="grid grid-cols-1 overflow-hidden rounded-lg border sm:grid-cols-2 [&>*]:border-b [&>*:last-child]:border-b-0">{children}</div>;
 }
 function Pair({ label, required, children }: { label: string; required?: boolean; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[10.5rem_1fr] items-center sm:odd:border-r sm:odd:border-slate-300">
-      <div className={`${LABEL} flex h-full items-center border-r border-slate-300`}>{label}{required && <span className="ml-0.5 text-destructive">*</span>}</div>
+    <div className="grid grid-cols-[10.5rem_1fr] items-center sm:odd:border-r">
+      <div className={`${LABEL} flex h-full items-center border-r`}>{label}{required && <span className="ml-0.5 text-destructive">*</span>}</div>
       <div className="min-w-0">{children}</div>
     </div>
   );
@@ -325,7 +346,7 @@ function Pair({ label, required, children }: { label: string; required?: boolean
 function Wide({ label, required, children }: { label: string; required?: boolean; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[10.5rem_1fr] sm:col-span-2">
-      <div className={`${LABEL} flex items-center border-r border-slate-300`}>{label}{required && <span className="ml-0.5 text-destructive">*</span>}</div>
+      <div className={`${LABEL} flex items-center border-r`}>{label}{required && <span className="ml-0.5 text-destructive">*</span>}</div>
       <div className="min-w-0 whitespace-pre-wrap">{children}</div>
     </div>
   );
@@ -358,10 +379,12 @@ function TourDetail({ tour: t, onClose, onEdit, onChanged }: { tour: Tour; onClo
     <>
       <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
         <DialogContent className="max-h-[94vh] max-w-3xl overflow-y-auto">
-          <DialogHeader className="items-center text-center">
-            <DialogTitle className="text-xl tracking-tight">TOUR PROGRAMME – INTIMATION</DialogTitle>
-            <DialogDescription className="flex flex-wrap items-center justify-center gap-2">
-              <span>{t.tour_no}</span>
+          <DialogHeader>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              <span>Tour Programme</span><span className="tabular text-primary">{t.tour_no}</span>
+            </DialogTitle>
+            <DialogDescription className="flex flex-wrap items-center gap-2">
+              <span>Filed {fmtDate(t.intimation_date)}</span>
               <Badge variant={STATUS[t.status].tone}>{STATUS[t.status].label}</Badge>
               {t.decided_by_name && <span>by {t.decided_by_name} · {fmtDateTime(t.decided_at)}</span>}
             </DialogDescription>
