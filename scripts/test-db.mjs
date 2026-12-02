@@ -1945,7 +1945,7 @@ console.log('\nPMS replacement: employee logins and the work history calendar');
   await expectError('someone without user management cannot read it', EMPL, `select public.employee_logins()`, 'admin.users');
   await expectValue('an Employee sees only their own work and its history, score, attendance, leave, the dashboard and documents', EMPL,
     `select string_agg(k, ',' order by k) from jsonb_object_keys(public.get_my_access()->'permissions') k`,
-    'approvals,daily.liaison,dashboard,documents,hr.attendance,hr.history,hr.leave,hr.scorecard,hr.worklog');
+    'approvals,daily.liaison,dashboard,documents,hr.attendance,hr.history,hr.leave,hr.scorecard,hr.tours,hr.worklog');
 
   const task = `'[{"seq":1,"description":"Gate register checked","status":"completed"},{"seq":2,"description":"Patrol round","status":"in_progress"}]'::jsonb`;
   await expectOk('Ketan files and submits today\'s sheet himself', EMPL,
@@ -2729,6 +2729,52 @@ console.log('\nTechnical & Liaisoning daily report');
   await expectError('an employee may not export everyone’s', EMP, `select public.log_event('export', 'daily.liaison', 'x')`, 'not permitted');
   await expectError('the app cannot read the tables directly', EMP, `select * from public.liaison_reports`, 'permission denied');
   await expectError('a range is capped at a year', CCM, `select public.list_liaison_reports(current_date - 400, current_date)`, 'a year or less');
+}
+
+console.log('\nTour Programme (HR)');
+{
+  const EMP = (await asSystem("select id from auth.users where email = 'ketan.login@diwakarsolar.test'")).rows[0].id;     // Employee role
+  const OTHER = (await asSystem("select id from auth.users where email = 'banwari.head@diwakarsolar.test'")).rows[0].id;  // another employee
+  const HRA = await createAuthUser('hr.tours@diwakarsolar.test', 'HR Admin');
+  await expectOk('an HR Admin login is created', OWNER, `select public.admin_save_user($1, $2, true)`,
+    [HRA, JSON.stringify({ full_name: 'HR Admin', role_ids: [role.hr_admin] })]);
+  await signIn(HRA);
+  const tour = (extra = {}) => JSON.stringify({
+    employee_name: 'Ketan Sharma', tour_from: 'Jaipur office', tour_to: 'Sadas plant', departure_at: '2026-12-10T08:00',
+    return_at: '2026-12-11T19:30', destination: 'Sadas', travel_mode: 'Company vehicle', purpose: 'Net metering follow-up at JVVNL',
+    planned_meetings: 'AEN office, Sadas site', contact: '98290 00000', ...extra });
+  await expectError('the purpose is required', EMP, `select public.save_tour_programme($1::jsonb)`, 'Fill in purpose', [tour({ purpose: ' ' })]);
+  await expectError('the return cannot be before the departure', EMP, `select public.save_tour_programme($1::jsonb)`, 'before the departure',
+    [tour({ return_at: '2026-12-09T08:00' })]);
+  const T = (await as(EMP, `select public.save_tour_programme($1::jsonb) id`, [tour()])).rows[0].id;
+  T ? ok('an employee files a tour programme') : bad('file tour', 'no id');
+  await expectValue('it gets a number, today’s intimation date and India times', EMP,
+    `select (r->>'tour_no') ~ '^TP-[0-9]{4,}$' and r->>'status' = 'submitted'
+        and r->>'intimation_date' = (now() at time zone 'Asia/Kolkata')::date::text
+        and (r->>'departure_at')::timestamptz = '2026-12-10 08:00+05:30'
+       from jsonb_array_elements(public.list_tour_programmes('2026-12-01', '2026-12-31')->'rows') r where r->>'id' = $1`, true, [T]);
+  await expectOk('the employee edits it before HR decides', EMP, `select public.save_tour_programme($1::jsonb, $2)`, [tour({ travel_mode: 'Train' }), T]);
+  await expectError('another employee cannot edit it', OTHER, `select public.save_tour_programme($1::jsonb, $2)`, 'not found', [tour(), T]);
+  await expectValue('another employee does not see it', OTHER,
+    `select jsonb_array_length(public.list_tour_programmes('2026-12-01', '2026-12-31')->'rows')`, 0);
+  await expectValue('HR sees it', HRA,
+    `select (x->>'sees_all')::boolean and (x->'rows'->0->>'can_decide')::boolean from public.list_tour_programmes('2026-12-01', '2026-12-31') x`, true);
+  await expectError('an employee cannot approve', OTHER, `select public.decide_tour_programme($1, 'approved')`, 'only HR', [T]);
+  await expectError('rejecting needs a reason', HRA, `select public.decide_tour_programme($1, 'rejected')`, 'reason', [T]);
+  await expectOk('HR approves it', HRA, `select public.decide_tour_programme($1, 'approved', 'Carry the file copies')`, [T]);
+  await expectValue('the employee sees it approved, with HR’s note', EMP,
+    `select r->>'status' || ' / ' || (r->>'decided_by_name') || ' / ' || (r->>'decision_note') || ' / ' || (r->>'travel_mode')
+       from jsonb_array_elements(public.list_tour_programmes('2026-12-01', '2026-12-31')->'rows') r where r->>'id' = $1`,
+    'approved / HR Admin / Carry the file copies / Train', [T]);
+  await expectError('an approved one can no longer be edited', EMP, `select public.save_tour_programme($1::jsonb, $2)`, 'no longer be changed', [tour(), T]);
+  await expectError('nor withdrawn', EMP, `select public.withdraw_tour_programme($1)`, 'already approved', [T]);
+  const T2 = (await as(EMP, `select public.save_tour_programme($1::jsonb) id`, [tour({ tour_to: 'Bassi plant', destination: 'Bassi' })])).rows[0].id;
+  await expectOk('the employee withdraws a trip that is called off', EMP, `select public.withdraw_tour_programme($1)`, [T2]);
+  await expectValue('the status filter works', HRA,
+    `select jsonb_array_length(public.list_tour_programmes('2026-12-01', '2026-12-31', 'withdrawn')->'rows')`, 1);
+  await expectOk('HR exports', HRA, `select public.log_event('export', 'hr.tours', 'Tour programmes')`);
+  await expectError('an employee cannot export', EMP, `select public.log_event('export', 'hr.tours', 'x')`, 'not permitted');
+  await expectError('the app cannot read the table directly', HRA, `select * from public.tour_programmes`, 'permission denied');
 }
 
 console.log('\nDeactivation');
