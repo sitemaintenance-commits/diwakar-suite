@@ -1945,7 +1945,7 @@ console.log('\nPMS replacement: employee logins and the work history calendar');
   await expectError('someone without user management cannot read it', EMPL, `select public.employee_logins()`, 'admin.users');
   await expectValue('an Employee sees only their own work and its history, score, attendance, leave, the dashboard and documents', EMPL,
     `select string_agg(k, ',' order by k) from jsonb_object_keys(public.get_my_access()->'permissions') k`,
-    'approvals,dashboard,documents,hr.attendance,hr.history,hr.leave,hr.scorecard,hr.worklog');
+    'approvals,daily.liaison,dashboard,documents,hr.attendance,hr.history,hr.leave,hr.scorecard,hr.worklog');
 
   const task = `'[{"seq":1,"description":"Gate register checked","status":"completed"},{"seq":2,"description":"Patrol round","status":"in_progress"}]'::jsonb`;
   await expectOk('Ketan files and submits today\'s sheet himself', EMPL,
@@ -2690,6 +2690,46 @@ await expectValue('each card has a traffic light and a headline', OWNER,
    from jsonb_array_elements(public.get_company_today()->'sections') x`, true);
 await expectValue('an employee sees no company-wide cards', (await asSystem("select id from auth.users where email = 'ketan.login@diwakarsolar.test'")).rows[0].id,
   `select jsonb_array_length(public.get_company_today()->'sections')`, 0);
+
+console.log('\nTechnical & Liaisoning daily report');
+{
+  const EMP = (await asSystem("select id from auth.users where email = 'ketan.login@diwakarsolar.test'")).rows[0].id;     // Employee role
+  const CCM = (await asSystem("select id from auth.users where email = 'coordinator@diwakarsolar.test'")).rows[0].id;     // Review Coordinator
+  const OTHER = (await asSystem("select id from auth.users where email = 'banwari.head@diwakarsolar.test'")).rows[0].id;  // another employee
+  const items = (rows) => JSON.stringify(rows);
+  await expectValue('an employee opens today’s empty report', EMP,
+    `select (x->>'can_file')::boolean and x->'report' = 'null'::jsonb and x->>'date' = (now() at time zone 'Asia/Kolkata')::date::text
+       from public.liaison_my_report() x`, true);
+  await expectError('an empty report is refused', EMP, `select public.save_liaison_report('Ketan Sharma', $1::jsonb)`, 'at least one',
+    [items([{ line_no: 1, work_item: '', status: 'planned' }])]);
+  await expectError('an unknown status is refused', EMP, `select public.save_liaison_report('Ketan Sharma', $1::jsonb)`, 'unknown status',
+    [items([{ work_item: 'DISCOM visit', status: 'done' }])]);
+  await expectError('at most 10 rows', EMP, `select public.save_liaison_report('Ketan Sharma', $1::jsonb)`, 'at most 10',
+    [items(Array.from({ length: 11 }, (_, i) => ({ work_item: `Item ${i}` })))]);
+  await expectOk('the employee files today’s report', EMP, `select public.save_liaison_report('Ketan Sharma', $1::jsonb)`,
+    [items([{ work_item: 'Net metering file, Bassi', key_activities: 'Submitted documents at JVVNL', status: 'in_progress', timeline: '5 Dec' },
+            { work_item: '' }, { work_item: 'CEIG inspection', status: 'planned', remarks: 'Date awaited' }])]);
+  await expectValue('blank rows are dropped and the rest numbered in order', EMP,
+    `select string_agg((i->>'line_no') || ':' || (i->>'work_item'), ',') from jsonb_array_elements(public.liaison_my_report()->'report'->'items') i`,
+    '1:Net metering file, Bassi,2:CEIG inspection');
+  await expectOk('filing again updates the same report', EMP, `select public.save_liaison_report('Ketan Sharma', $1::jsonb)`,
+    [items([{ work_item: 'Net metering file, Bassi', status: 'completed' }])]);
+  await expectValue('still one report, now with one item', EMP,
+    `select jsonb_array_length(x->'reports') || '/' || jsonb_array_length(x->'reports'->0->'items')
+       from public.list_liaison_reports(current_date - 1, current_date + 1) x`, '1/1');
+  await expectOk('another employee files theirs', OTHER, `select public.save_liaison_report('Banwari Verma', $1::jsonb)`,
+    [items([{ work_item: 'Land papers, Sadas', status: 'blocked' }])]);
+  await expectValue('an employee sees only their own report', EMP,
+    `select (x->>'sees_all')::boolean::text || '/' || jsonb_array_length(x->'reports') from public.list_liaison_reports(current_date - 1, current_date + 1) x`, 'false/1');
+  await expectValue('the CCM sees everyone’s', CCM,
+    `select (x->>'sees_all')::boolean::text || '/' || jsonb_array_length(x->'reports') from public.list_liaison_reports(current_date - 1, current_date + 1) x`, 'true/2');
+  await expectError('someone without the Employee role cannot file', SALES, `select public.save_liaison_report('Sales', $1::jsonb)`, 'cannot file',
+    [items([{ work_item: 'x' }])]);
+  await expectOk('the CCM may export', CCM, `select public.log_event('export', 'daily.liaison', 'Technical & Liaisoning Excel')`);
+  await expectError('an employee may not export everyone’s', EMP, `select public.log_event('export', 'daily.liaison', 'x')`, 'not permitted');
+  await expectError('the app cannot read the tables directly', EMP, `select * from public.liaison_reports`, 'permission denied');
+  await expectError('a range is capped at a year', CCM, `select public.list_liaison_reports(current_date - 400, current_date)`, 'a year or less');
+}
 
 console.log('\nDeactivation');
 await expectOk('Admin deactivates Technician', ADMIN, `select public.admin_set_user_status($1, 'inactive')`, [TECH]);
