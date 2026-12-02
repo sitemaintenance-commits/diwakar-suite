@@ -294,18 +294,18 @@ function EntryForm() {
             <tbody>
               {rows.map((r, i) => (
                 <tr key={i} className={cn('border-b align-top last:border-0', i % 2 && 'bg-slate-50/50')}>
-                  <td className="px-3 py-3 tabular font-semibold text-primary">{String(i + 1).padStart(2, '0')}</td>
-                  <Cell><Textarea aria-label={`Work item ${i + 1}`} rows={2} value={r.work_item} maxLength={1000} onChange={(e) => set(i, { work_item: e.target.value })} /></Cell>
-                  <Cell><Textarea aria-label={`Key activities ${i + 1}`} rows={2} value={r.key_activities} maxLength={4000} onChange={(e) => set(i, { key_activities: e.target.value })} /></Cell>
+                  <td className="px-3 py-2.5 tabular font-semibold text-primary">{String(i + 1).padStart(2, '0')}</td>
+                  <Cell><Textarea aria-label={`Work item ${i + 1}`} rows={1} className={FIELD} value={r.work_item} maxLength={1000} onChange={(e) => set(i, { work_item: e.target.value })} /></Cell>
+                  <Cell><Textarea aria-label={`Key activities ${i + 1}`} rows={1} className={FIELD} value={r.key_activities} maxLength={4000} onChange={(e) => set(i, { key_activities: e.target.value })} /></Cell>
                   <Cell>
                     <select aria-label={`Status ${i + 1}`} value={r.status} onChange={(e) => set(i, { status: e.target.value as Status | '' })}
-                      className="h-9 w-full rounded-lg border border-input bg-transparent px-2 text-sm">
+                      className="h-8 w-full rounded-lg border border-input bg-card px-2 text-sm">
                       <option value="">Select status</option>
                       {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                     </select>
                   </Cell>
-                  <Cell><Textarea aria-label={`Remarks ${i + 1}`} rows={2} value={r.remarks} maxLength={2000} onChange={(e) => set(i, { remarks: e.target.value })} /></Cell>
-                  <Cell><Textarea aria-label={`Timeline ${i + 1}`} rows={2} value={r.timeline} maxLength={200} placeholder="e.g. 5 Dec" onChange={(e) => set(i, { timeline: e.target.value })} /></Cell>
+                  <Cell><Textarea aria-label={`Remarks ${i + 1}`} rows={1} className={FIELD} value={r.remarks} maxLength={2000} onChange={(e) => set(i, { remarks: e.target.value })} /></Cell>
+                  <Cell><Input aria-label={`Timeline ${i + 1}`} value={r.timeline} maxLength={200} placeholder="e.g. 5 Dec" className="h-8 px-2.5 shadow-none" onChange={(e) => set(i, { timeline: e.target.value })} /></Cell>
                 </tr>
               ))}
             </tbody>
@@ -326,8 +326,11 @@ function EntryForm() {
   );
 }
 
+/** One line tall; grows with what is typed (up to about six lines). */
+const FIELD = 'min-h-8 max-h-36 resize-none px-2.5 py-1.5 leading-5 shadow-none [field-sizing:content]';
+
 function Cell({ children }: { children: React.ReactNode }) {
-  return <td className="border-l px-2 py-2 [&_textarea]:min-h-[2.5rem] [&_textarea]:resize-y [&_textarea]:bg-transparent">{children}</td>;
+  return <td className="border-l px-2 py-1.5">{children}</td>;
 }
 
 // --------------------------------------------------------------- reports
