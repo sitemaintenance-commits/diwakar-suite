@@ -258,43 +258,43 @@ function EntryForm() {
 
   return (
     <Card className="overflow-hidden p-0">
-      <div className="border-l-4 border-[#8fd18b] bg-[#163a40] px-6 py-5 text-white">
-        <p className="text-xs uppercase tracking-[0.15em] text-[#b9e4b6]">Work tracking / Daily review</p>
-        <div className="mt-1 flex flex-wrap items-end justify-between gap-2">
-          <h2 className="text-2xl font-semibold sm:text-3xl">Employee daily report</h2>
-          <p className="text-sm uppercase tracking-wide">{fmtDate(mine.data.date)}</p>
+      <div className="flex flex-wrap items-end justify-between gap-2 border-b px-5 py-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-primary">Work tracking · Daily review</p>
+          <h2 className="mt-0.5 text-lg font-bold tracking-tight sm:text-xl">Employee daily report</h2>
         </div>
+        <span className="rounded-full bg-primary-soft px-3 py-1 text-sm font-medium text-primary">{fmtDate(mine.data.date)}</span>
       </div>
 
-      <div className="bg-[#f4f6f5] p-4 sm:p-6">
+      <div className="p-4 sm:p-5">
         <div className="mb-4 flex flex-wrap items-end gap-4">
           <label className="grid gap-1 text-sm">
-            <span className="text-xs font-medium uppercase tracking-wide text-[#2a6560]">Employee</span>
-            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Employee name" className="h-9 w-72 bg-white" />
+            <span className="text-xs font-medium text-muted-foreground">Employee</span>
+            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Employee name" className="h-9 w-72" />
           </label>
           <label className="grid gap-1 text-sm">
-            <span className="text-xs font-medium uppercase tracking-wide text-[#2a6560]">Report date</span>
-            <Input type="date" value={mine.data.date} disabled title="You file today's report only" className="h-9 w-44 bg-white" />
+            <span className="text-xs font-medium text-muted-foreground">Report date</span>
+            <Input type="date" value={mine.data.date} disabled title="You file today's report only" className="h-9 w-44" />
           </label>
           {saved && <span className="pb-2 text-xs text-muted-foreground">Saved {fmtDateTime(saved.updated_at)}</span>}
         </div>
 
-        <div className="overflow-x-auto rounded-md border border-[#d5e0dc]">
+        <div className="overflow-x-auto rounded-lg border">
           <table className="w-full min-w-[900px] border-collapse text-sm">
             <thead>
-              <tr className="bg-[#2a6560] text-left text-white">
-                <th className="w-12 px-3 py-2.5 font-medium">No.</th>
-                <th className="w-[19%] px-3 py-2.5 font-medium">Work item</th>
-                <th className="w-[27%] px-3 py-2.5 font-medium">Key activities</th>
-                <th className="w-36 px-3 py-2.5 font-medium">Status</th>
-                <th className="w-[20%] px-3 py-2.5 font-medium">Remarks</th>
-                <th className="w-32 px-3 py-2.5 font-medium">Timeline</th>
+              <tr className="border-b bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <th className="w-12 px-3 py-2.5">No.</th>
+                <th className="w-[19%] px-3 py-2.5">Work item</th>
+                <th className="w-[27%] px-3 py-2.5">Key activities</th>
+                <th className="w-36 px-3 py-2.5">Status</th>
+                <th className="w-[20%] px-3 py-2.5">Remarks</th>
+                <th className="w-32 px-3 py-2.5">Timeline</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r, i) => (
-                <tr key={i} className={cn('align-top', i % 2 ? 'bg-[#ecf2ef]' : 'bg-white')}>
-                  <td className="px-3 py-3 tabular text-[#2a6560]">{String(i + 1).padStart(2, '0')}</td>
+                <tr key={i} className={cn('border-b align-top last:border-0', i % 2 && 'bg-slate-50/50')}>
+                  <td className="px-3 py-3 tabular font-semibold text-primary">{String(i + 1).padStart(2, '0')}</td>
                   <Cell><Textarea aria-label={`Work item ${i + 1}`} rows={2} value={r.work_item} maxLength={1000} onChange={(e) => set(i, { work_item: e.target.value })} /></Cell>
                   <Cell><Textarea aria-label={`Key activities ${i + 1}`} rows={2} value={r.key_activities} maxLength={4000} onChange={(e) => set(i, { key_activities: e.target.value })} /></Cell>
                   <Cell>
@@ -313,11 +313,11 @@ function EntryForm() {
         </div>
 
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-[#2a6560]">
-            <span className="mr-3 text-xs uppercase tracking-wide">Status guide</span>
+          <p className="text-sm text-muted-foreground">
+            <span className="mr-3 text-xs font-semibold uppercase tracking-wide">Status guide</span>
             Planned / In progress / Completed / Blocked
           </p>
-          <Button onClick={() => void save()} disabled={saving} className="bg-[#2a6560] hover:bg-[#21524e]">
+          <Button onClick={() => void save()} disabled={saving}>
             {saving ? <Loader2 className="animate-spin" /> : <Save />} {saved ? 'Update report' : 'Save report'}
           </Button>
         </div>
@@ -327,7 +327,7 @@ function EntryForm() {
 }
 
 function Cell({ children }: { children: React.ReactNode }) {
-  return <td className="border-l border-[#d5e0dc] px-2 py-2 [&_textarea]:min-h-[2.5rem] [&_textarea]:resize-y [&_textarea]:bg-transparent">{children}</td>;
+  return <td className="border-l px-2 py-2 [&_textarea]:min-h-[2.5rem] [&_textarea]:resize-y [&_textarea]:bg-transparent">{children}</td>;
 }
 
 // --------------------------------------------------------------- reports
@@ -347,26 +347,26 @@ function DayReports({ date }: { date: string }) {
       ) : (
         reports.map((r) => (
           <Card key={r.id} className="overflow-hidden p-0">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 bg-[#163a40] px-4 py-3 text-white">
-              <span className="font-semibold">{r.employee_name}{r.employee_code ? <span className="ml-2 text-xs font-normal text-[#b9e4b6]">{r.employee_code}</span> : null}</span>
-              <span className="text-xs text-[#b9e4b6]">Updated {fmtDateTime(r.updated_at)}</span>
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-l-4 border-l-primary px-4 py-3">
+              <span className="font-semibold">{r.employee_name}{r.employee_code ? <span className="ml-2 text-xs font-normal text-muted-foreground">{r.employee_code}</span> : null}</span>
+              <span className="text-xs text-muted-foreground">Updated {fmtDateTime(r.updated_at)}</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[800px] border-collapse text-sm">
                 <thead>
-                  <tr className="bg-[#2a6560] text-left text-xs text-white">
-                    <th className="w-12 px-3 py-2 font-medium">No.</th>
-                    <th className="px-3 py-2 font-medium">Work item</th>
-                    <th className="px-3 py-2 font-medium">Key activities</th>
-                    <th className="w-28 px-3 py-2 font-medium">Status</th>
-                    <th className="px-3 py-2 font-medium">Remarks</th>
-                    <th className="w-28 px-3 py-2 font-medium">Timeline</th>
+                  <tr className="border-b bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <th className="w-12 px-3 py-2">No.</th>
+                    <th className="px-3 py-2">Work item</th>
+                    <th className="px-3 py-2">Key activities</th>
+                    <th className="w-28 px-3 py-2">Status</th>
+                    <th className="px-3 py-2">Remarks</th>
+                    <th className="w-28 px-3 py-2">Timeline</th>
                   </tr>
                 </thead>
                 <tbody>
                   {r.items.map((it, i) => (
-                    <tr key={it.line_no} className={cn('align-top', i % 2 ? 'bg-[#ecf2ef]' : 'bg-white')}>
-                      <td className="px-3 py-2 tabular text-[#2a6560]">{String(it.line_no).padStart(2, '0')}</td>
+                    <tr key={it.line_no} className={cn('border-b align-top last:border-0', i % 2 && 'bg-slate-50/50')}>
+                      <td className="px-3 py-2 tabular font-semibold text-primary">{String(it.line_no).padStart(2, '0')}</td>
                       <td className="whitespace-pre-wrap px-3 py-2 font-medium">{it.work_item ?? '—'}</td>
                       <td className="whitespace-pre-wrap px-3 py-2">{it.key_activities ?? '—'}</td>
                       <td className="px-3 py-2">{it.status ? <Badge variant={STATUS[it.status].tone}>{STATUS[it.status].label}</Badge> : '—'}</td>
