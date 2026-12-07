@@ -1,7 +1,7 @@
 // Technical & Liaisoning: each employee files today's daily report (up to
 // 10 work items with key activities, status, remarks and timeline); the
 // CCM sees everyone's reports and downloads them -- today's Excel,
-// yesterday's snapshot picture, and the history by date.
+// today's snapshot picture, and the history by date.
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -154,8 +154,8 @@ export function TechnicalLiaisoningPage() {
             <Button variant="outline" disabled={busy !== null} onClick={() => void excel(todayIST())}>
               {busy === 'excel' ? <Loader2 className="animate-spin" /> : <FileSpreadsheet />} Download Excel — today
             </Button>
-            <Button variant="outline" disabled={busy !== null} onClick={() => void snap(yesterdayIST())}>
-              {busy === 'snap' ? <Loader2 className="animate-spin" /> : <ImageDown />} Yesterday&apos;s snapshot
+            <Button variant="outline" disabled={busy !== null} onClick={() => void snap(todayIST())}>
+              {busy === 'snap' ? <Loader2 className="animate-spin" /> : <ImageDown />} Snapshot — today
             </Button>
           </>
         )}
