@@ -115,7 +115,8 @@ export function outageHours(windows: OutageWindow[], kind?: OutageWindow['kind']
 }
 
 /** The Google Form's weather choices, in its order. */
-export const WEATHER = ['Clear Weather', 'Lightly Cloudy', 'Fully Cloudy', 'Light Rain', 'Heavy Rain', 'Sandstorm', 'Dusty / Hazy'];
+// Partly Cloudy and Rainy come from the Diwakar Connect form (it offers Clear, Lightly / Partly Cloudy, Cloudy, Rainy).
+export const WEATHER = ['Clear Weather', 'Lightly Cloudy', 'Partly Cloudy', 'Fully Cloudy', 'Rainy', 'Light Rain', 'Heavy Rain', 'Sandstorm', 'Dusty / Hazy'];
 export const SIDE_LABEL = { gss: 'GSS side failure', plant: 'Plant side failure' } as const;
 const OTHER = 'Other';
 

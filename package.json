@@ -16,7 +16,9 @@
     "package:cpanel": "npm run build && node scripts/package-cpanel.mjs",
     "demo:api": "node scripts/demo-backend.mjs",
     "om:history": "node scripts/om-history.mjs",
-    "dev:demo": "vite --mode demo"
+    "dev:demo": "vite --mode demo",
+    "test:connect": "node --test worker/connect/connect.test.ts",
+    "typecheck:worker": "tsc -p worker/tsconfig.json"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.5",

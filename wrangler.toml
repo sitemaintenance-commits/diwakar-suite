@@ -1,8 +1,11 @@
-# Cloudflare Workers (static assets). The dashboard's Git integration runs
-# `npm run build`, then `npx wrangler deploy`, which uploads dist/.
+# Cloudflare Workers. The dashboard's Git integration runs `npm run build`,
+# then `npx wrangler deploy`, which uploads dist/ (the app) and worker/
+# (the /api/* routes and the scheduled job).
 # `name` must match the Worker's name in the Cloudflare dashboard.
 name = "diwakar-suite"
 compatibility_date = "2026-09-30"
+# /api/* is answered by worker/index.ts; every other path is the app.
+main = "worker/index.ts"
 # Serve the site on its free <name>.<account>.workers.dev address.
 workers_dev = true
 # And on the company's own address (diwakarsolar.com's DNS is on Cloudflare).
@@ -12,6 +15,21 @@ routes = [
 
 [assets]
 directory = "./dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
 # A single-page app: every path the build does not contain is served
 # index.html, and the app's router takes it from there.
 not_found_handling = "single-page-application"
+
+# Diwakar Connect: every 5 minutes, post the all-sites daily report when it
+# is due (the 11:00 IST cut-off, a complete day, or a day changed since its
+# last post). Connect updates the same card each time.
+[triggers]
+crons = ["*/5 * * * *"]
+
+# Public values (the same ones every browser gets). The secrets -- the
+# Connect form secrets, the report webhook and the integration key -- are
+# Worker secrets: see .env.example.
+[vars]
+SUPABASE_URL = "https://mqcnyqvaaiqrzpfvbjbr.supabase.co"
+SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1xY255cXZhYWlxcnpwZnZiamJyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAyNDc5MDksImV4cCI6MjEwNTgyMzkwOX0.WmLSbMnYh3nsVPB-aODTCJ-cdnPOsYUlKeMnfm0v3ZE"

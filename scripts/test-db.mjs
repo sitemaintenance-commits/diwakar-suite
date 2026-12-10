@@ -2777,6 +2777,93 @@ console.log('\nTour Programme (HR)');
   await expectError('the app cannot read the table directly', HRA, `select * from public.tour_programmes`, 'permission denied');
 }
 
+console.log('\nDiwakar Connect channel forms');
+{
+  const KEY = 'connect-integration-key-for-the-tests-0123456789';
+  await asSystem(`insert into public.integration_keys (name, key_sha256) values ('connect', encode(sha256(convert_to($1, 'UTF8')), 'hex'))`, [KEY]);
+  const TECH = await createAuthUser('connect.tech@diwakarsolar.test', 'Connect Technician');
+  // (Earlier tests edit the shared Technician role; O&M Manager has the same Daily Entry rights.)
+  await expectOk('a plant person at Sadas', OWNER, `select public.admin_save_user($1, $2, true)`,
+    [TECH, JSON.stringify({ full_name: 'Connect Technician', role_ids: [role.om_manager], site_ids: [site.Sadas] })]);
+  await signIn(TECH);
+  const D = (await asSystem(`select ((now() at time zone 'Asia/Kolkata')::date - 2)::text d`)).rows[0].d;
+  const call = (sql, params) => as(null, sql, params);           // the worker calls as anon
+  const val = async (sql, params) => (await call(sql, params)).rows[0]?.v;
+
+  try { await call(`select public.connect_generation_form('wrong-key-wrong-key-wrong-key-wrong', 'connect.tech@diwakarsolar.test')`); bad('a wrong key is refused', 'succeeded'); }
+  catch (e) { /not allowed/i.test(e.message) ? ok('a wrong integration key is refused') : bad('wrong key', e.message); }
+  await expectError('the key table is closed to the app', ADMIN, `select * from public.integration_keys`, 'permission denied');
+
+  const none = await val(`select public.connect_generation_form($1, 'nobody@example.com') v`, [KEY]);
+  none.user === null ? ok('an e-mail with no Suite user gets no form') : bad('unknown e-mail', JSON.stringify(none));
+
+  const form = await val(`select public.connect_generation_form($1, 'CONNECT.TECH@diwakarsolar.test', $2::date, $3::uuid) v`, [KEY, D, site.Sadas]);
+  form.user && form.sites?.length === 1 && form.sites[0].id === site.Sadas && form.site?.inverters.length === 7
+    && form.site.label === 'Sadas - Chittorgarh' && Number(form.site.dc_kwp) === 2903
+    ? ok('the technician (matched by e-mail, any case) sees only their plant, with its 7 inverters from the site master')
+    : bad('technician form', JSON.stringify(form).slice(0, 300));
+  const other = await val(`select public.connect_generation_form($1, 'connect.tech@diwakarsolar.test', $2::date, $3::uuid) v`, [KEY, D, site.Bassi]);
+  other.site === null ? ok('another plant’s inverters are not given out') : bad('other site', JSON.stringify(other.site));
+
+  const readings = Array.from({ length: 7 }, (_, i) => ({ label: `INV-0${i + 1}`, kwh: 1300 + i }));
+  const entry = (extra = {}) => JSON.stringify({ site_id: site.Sadas, date: D, readings, weather: 'Clear Weather', had_failure: false, windows: [], ...extra });
+  const saved = await val(`select public.connect_save_generation($1, 'connect.tech@diwakarsolar.test', $2::jsonb) v`, [KEY, entry()]);
+  saved.ok && Number(saved.entry.generation_kwh) === readings.reduce((s, r) => s + r.kwh, 0) && saved.site.inverters.length === 7
+    ? ok('a Connect entry is saved through save_field_entry, with the total') : bad('save generation', JSON.stringify(saved).slice(0, 300));
+  {
+    const r = (await asSystem(`select g.source, (select a.actor_id = $3 from public.audit_logs a where a.entity_table = 'generation_records' and a.entity_id = g.id::text
+                                                  order by a.occurred_at desc, a.id desc limit 1) as mine
+                               from public.generation_records g where g.site_id = $1 and g.gen_date = $2::date`, [site.Sadas, D, TECH])).rows[0];
+    r?.source === 'field' && r.mine ? ok('it is saved as the technician (the audit log names them), as a field entry') : bad('who saved', JSON.stringify(r));
+  }
+  const refused = await val(`select public.connect_save_generation($1, 'connect.tech@diwakarsolar.test', $2::jsonb) v`, [KEY, entry({ site_id: site.Bassi })]);
+  refused.ok === false ? ok('a plant the technician is not assigned to is refused') : bad('unassigned site', JSON.stringify(refused));
+  const noReason = await val(`select public.connect_save_generation($1, 'connect.tech@diwakarsolar.test', $2::jsonb) v`,
+    [KEY, entry({ had_failure: true, failure_side: 'gss', windows: [{ kind: 'grid', from: '14:07', to: '14:25' }] })]);
+  noReason.ok === false && /reason/i.test(noReason.message) ? ok('a failure without a reason is refused by the same rules') : bad('reason rule', JSON.stringify(noReason));
+  const outage = await val(`select public.connect_save_generation($1, 'connect.tech@diwakarsolar.test', $2::jsonb) v`,
+    [KEY, entry({ had_failure: true, failure_side: 'gss', reason: '33 kV supply outage', windows: [{ kind: 'grid', from: '14:07', to: '14:25' }] })]);
+  outage.ok && outage.entry.windows.length === 1 && outage.entry.failure_side === 'gss'
+    ? ok('sending again replaces the day’s entry, with the outage') : bad('replace', JSON.stringify(outage).slice(0, 300));
+
+  // Insolation
+  const ins = await val(`select public.connect_save_insolation($1, 'connect.tech@diwakarsolar.test', $2::date, $3::jsonb) v`, [KEY, D, JSON.stringify({ [site.Sadas]: 4.78 })]);
+  const copied = (await asSystem(`select irradiation_kwh_m2::text v from public.generation_records where site_id = $1 and gen_date = $2::date`, [site.Sadas, D])).rows[0].v;
+  ins.ok && copied === '4.780' ? ok('insolation is saved and copied to the day’s generation record (for PR)') : bad('insolation', JSON.stringify(ins) + ' ' + copied);
+  const insForm = await val(`select public.connect_insolation_form($1, 'connect.tech@diwakarsolar.test', $2::date) v`, [KEY, D]);
+  Number(insForm.sites.find((s) => s.id === site.Sadas)?.kwh_m2) === 4.78 ? ok('the insolation form shows the saved reading for that date') : bad('insolation form', JSON.stringify(insForm));
+  const insBad = await val(`select public.connect_save_insolation($1, 'connect.tech@diwakarsolar.test', $2::date, $3::jsonb) v`, [KEY, D, JSON.stringify({ [site.Bassi]: 5 })]);
+  insBad.ok === false ? ok('insolation for a plant not assigned is refused') : bad('insolation other site', JSON.stringify(insBad));
+  const insHigh = await val(`select public.connect_save_insolation($1, 'connect.tech@diwakarsolar.test', $2::date, $3::jsonb) v`, [KEY, D, JSON.stringify({ [site.Sadas]: 14 })]);
+  insHigh.ok === false ? ok('insolation above 12 is refused') : bad('insolation range', JSON.stringify(insHigh));
+  await call(`select public.connect_save_generation($1, 'connect.tech@diwakarsolar.test', $2::jsonb)`, [KEY, entry()]);
+  const kept = (await asSystem(`select irradiation_kwh_m2::text v from public.generation_records where site_id = $1 and gen_date = $2::date`, [site.Sadas, D])).rows[0].v;
+  kept === '4.780' ? ok('saving the generation again keeps the insolation') : bad('insolation kept', kept);
+
+  // The report and its queue
+  const day = await val(`select public.connect_report_day($1, $2::date) v`, [KEY, D]);
+  const sadas = day.sites.find((s) => s.name === 'Sadas');
+  day.sites.length >= 12 && sadas?.label === 'Sadas - Chittorgarh' && Number(sadas.insolation) === 4.78 && sadas.entry
+    && day.sites[0].name === 'Sadas' && day.sites.find((s) => s.name === 'Bhojusar')?.label === 'Bhojusar - Bikaner'
+    ? ok('the report day lists every commissioned plant in the sheet’s order, Sadas first')
+    : bad('report day', JSON.stringify({ n: day.sites.length, names: day.sites.map((s) => s.label), ins: sadas?.insolation, entry: !!sadas?.entry }));
+  (await val(`select public.connect_report_should_post($1, $2::date) v`, [KEY, D])) === false
+    ? ok('an incomplete, never-posted day is not posted after a save') : bad('should post', 'true');
+  await call(`select public.connect_report_posted($1, $2::date, now())`, [KEY, D]);
+  (await val(`select public.connect_report_should_post($1, $2::date) v`, [KEY, D])) === true
+    ? ok('once posted, every later save posts it again') : bad('posted day', 'false');
+  await call(`select public.connect_save_insolation($1, 'connect.tech@diwakarsolar.test', $2::date, $3::jsonb)`, [KEY, D, JSON.stringify({ [site.Sadas]: 4.8 })]);
+  const due = await val(`select public.connect_report_due($1) v`, [KEY]);
+  due.some((d) => d.date === D && d.reason === 'changed')
+    ? ok('a change after the post makes the day due for the scheduled job') : bad('due', JSON.stringify(due));
+  await call(`select public.connect_report_posted($1, $2::date, now())`, [KEY, D]);
+  const due2 = await val(`select public.connect_report_due($1) v`, [KEY]);
+  !due2.some((d) => d.date === D) ? ok('posting clears it') : bad('cleared', JSON.stringify(due2));
+  const cleared = await val(`select public.connect_save_insolation($1, 'connect.tech@diwakarsolar.test', $2::date, $3::jsonb) v`, [KEY, D, JSON.stringify({ [site.Sadas]: null })]);
+  const gone = (await asSystem(`select count(*)::int n from public.daily_insolation where site_id = $1 and reading_date = $2::date`, [site.Sadas, D])).rows[0].n;
+  cleared.ok && cleared.cleared === 1 && gone === 0 ? ok('a blank reading clears it') : bad('clear', JSON.stringify(cleared));
+}
+
 console.log('\nDeactivation');
 await expectOk('Admin deactivates Technician', ADMIN, `select public.admin_set_user_status($1, 'inactive')`, [TECH]);
 await expectValue('deactivated user loses every permission immediately', TECH, `select public.has_permission('dashboard','view')`, false);
