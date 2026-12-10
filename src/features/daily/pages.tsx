@@ -13,6 +13,7 @@ import { supabase } from '@/lib/supabase';
 import { errorMessage } from '@/lib/errors';
 import { printDayReview, type PrintableReview } from '@/features/daily/print';
 import { downloadReviewDay, HEAD_REMARKS } from '@/features/daily/reviewExcel';
+import { TL_DEPARTMENT, WorkItemsEditor, hasWork, itemsToWorkRows, workRowsToItems, type WorkRow } from '@/features/daily/workItems';
 import { snapshotReviewDay } from '@/features/daily/snapshot';
 import { DEPARTMENT_HEADS } from '@/features/daily/heads';
 import { fmtDate, fmtDateTime, fmtNumber, safeNum, todayIST } from '@/lib/format';
@@ -376,6 +377,8 @@ function ReportEditor({
   // as the legacy Daily Review sheet does.
   const [work, setWork] = useState('');
   const [metrics, setMetrics] = useState<Metric[]>([{ label: '', value: '' }]);
+  // Technical & Liaisoning reports work items instead of numbers.
+  const [workRows, setWorkRows] = useState<WorkRow[]>(() => itemsToWorkRows([]));
   const [busy, setBusy] = useState(false);
   // Remarks deleted while this dialog is open (its report is a snapshot).
   const [removedRemarks, setRemovedRemarks] = useState<string[]>([]);
@@ -388,12 +391,14 @@ function ReportEditor({
     setMetrics(r
       ? (r.metrics?.length ? r.metrics.map((m) => ({ ...m })) : [{ label: '', value: '' }])
       : emptyMetricsFor(entry?.name ?? '', entry ? savedRows[entry.departmentId] : undefined));
+    setWorkRows(itemsToWorkRows(r?.metrics));
     // Only when another report is opened: a refreshed setting must not wipe what is being typed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entry]);
 
   if (!entry) return null;
   const locked = entry.report?.status === 'reviewed' && !can.edit;
+  const workItems = entry.name === TL_DEPARTMENT;
 
   /**
    * The bin on a row. The row leaves the department's rows there and then, so
@@ -448,7 +453,7 @@ function ReportEditor({
     const r = entry!.report;
     const hasContent = Boolean(
       work.trim()
-      || metrics.some((m) => m.value.trim() || (m.note ?? '').trim())
+      || (workItems ? hasWork(workRows) : metrics.some((m) => m.value.trim() || (m.note ?? '').trim()))
       || r?.issues?.trim()
       || r?.next_day_plan?.trim()
       || r?.remarks?.trim()
@@ -482,19 +487,23 @@ function ReportEditor({
         status,
       },
       // A default label without a value is only a prompt, not a filed update.
-      p_items: metrics
-        .filter((m) => m.label.trim() && (m.value.trim() || (m.note ?? '').trim()))
-        .map((m) => ({ label: m.label, value: m.value, note: (m.note ?? '').trim() || null })),
+      p_items: workItems
+        ? workRowsToItems(workRows)
+        : metrics
+          .filter((m) => m.label.trim() && (m.value.trim() || (m.note ?? '').trim()))
+          .map((m) => ({ label: m.label, value: m.value, note: (m.note ?? '').trim() || null })),
       p_id: entry!.report?.id ?? null,
     });
     setBusy(false);
     if (error) return toast.error(errorMessage(error));
-    // Rows added or renamed today are there again tomorrow.
-    try {
-      await saveDepartmentRows(entry!.departmentId, metrics);
-      await refreshAccess();
-    } catch {
-      /* the report is saved; its rows are kept next time */
+    // Rows added or renamed today are there again tomorrow (work items are the day's own).
+    if (!workItems) {
+      try {
+        await saveDepartmentRows(entry!.departmentId, metrics);
+        await refreshAccess();
+      } catch {
+        /* the report is saved; its rows are kept next time */
+      }
     }
     toast.success(status === 'submitted' ? 'Report submitted' : 'Draft saved');
     await onSaved();
@@ -503,7 +512,7 @@ function ReportEditor({
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className={workItems ? 'max-h-[94vh] max-w-5xl overflow-y-auto' : 'max-w-2xl'}>
         <DialogHeader>
           <DialogTitle>
             {entry.name} · {fmtDate(date)}
@@ -514,6 +523,12 @@ function ReportEditor({
         </DialogHeader>
 
         <div className="grid gap-4">
+          {workItems ? (
+            <div>
+              <p className="mb-2 text-sm font-medium">Employee daily report</p>
+              <WorkItemsEditor rows={workRows} onChange={setWorkRows} disabled={locked} />
+            </div>
+          ) : (
           <div>
             <p className="mb-2 text-sm font-medium">Department updates</p>
             <div className="grid gap-2">
@@ -557,6 +572,7 @@ function ReportEditor({
               </Button>
             </div>
           </div>
+          )}
 
           <Field label={DEPARTMENT_HEADS[entry.name] ? `${HEAD_REMARKS} (${DEPARTMENT_HEADS[entry.name]})` : HEAD_REMARKS} htmlFor="d_work">
             <Textarea id="d_work" rows={5} value={work} onChange={(e) => setWork(e.target.value)} disabled={locked} />

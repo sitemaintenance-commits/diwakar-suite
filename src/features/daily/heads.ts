@@ -6,4 +6,5 @@ export const DEPARTMENT_HEADS: Record<string, string> = {
   'O&M / Service': 'Rajpal Singh Shekhawat',
   HR: 'Banwari Verma',
   Admin: 'Keshav Agarwal',
+  'Technical & Liaisoning': 'Pranshu Rai',
 };

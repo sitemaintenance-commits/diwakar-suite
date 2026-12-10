@@ -165,7 +165,6 @@ export const BUILT_MODULES = new Set<string>([
   'daily.reports',
   'daily.summary',
   'daily.review',
-  'daily.liaison',
   'admin.users',
   'admin.roles',
   'admin.modules',

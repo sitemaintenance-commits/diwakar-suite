@@ -1809,8 +1809,11 @@ await expectValue('"KESHAV  AGARWAL" with two spaces is Keshav Agarwal', OWNER,
      where (x->>'employee_id')::uuid = ${ketan}`, 25);
 }
 
-await expectValue('the Daily Review round is still the six departments that file one', OWNER,
-  `select (public.get_daily_review('2026-08-20')->'totals'->>'departments')::int`, 6);
+await expectValue('the Daily Review round is the six departments plus Technical & Liaisoning', OWNER,
+  `select (public.get_daily_review('2026-08-20')->'totals'->>'departments')::int`, 7);
+await expectValue('Technical & Liaisoning is a department card, and its separate page is out of the menu', OWNER,
+  `select exists (select 1 from jsonb_array_elements(public.get_daily_review('2026-08-20')->'departments') d where d->>'name' = 'Technical & Liaisoning')
+      and not (select show_in_nav from public.modules where key = 'daily.liaison')`, true);
 await expectValue('Tender, Land & Legal, Marketing and Security exist for HR, outside the round', OWNER,
   `select count(*)::int from public.departments
     where name in ('Tender', 'Land & Legal', 'Marketing & Social Media', 'Security') and status = 'active' and not in_daily_review`, 4);

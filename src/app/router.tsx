@@ -21,7 +21,6 @@ import { DailyWorkPage } from '@/features/hr/worklog/DailyWorkPage';
 import { WorkHistoryPage } from '@/features/hr/worklog/WorkHistoryPage';
 import { ScorecardPage } from '@/features/hr/worklog/ScorecardPage';
 import { DailyReportsPage, ManagementReviewPage, ReviewSummaryPage } from '@/features/daily/pages';
-import { TechnicalLiaisoningPage } from '@/features/daily/liaison';
 import { TourProgrammePage } from '@/features/hr/tours/TourProgrammePage';
 import { SolarSitesPage as SitePortfolioPage } from '@/features/portfolio/SolarSitesPage';
 import { ReportsPage } from '@/features/reports/ReportsPage';
@@ -186,7 +185,8 @@ export const router = createBrowserRouter([
           { path: 'reports', element: guard('daily.reports', <DailyReportsPage />) },
           { path: 'summary', element: guard('daily.summary', <ReviewSummaryPage />) },
           { path: 'management', element: guard('daily.review', <ManagementReviewPage />) },
-          { path: 'technical-liaisoning', element: guard('daily.liaison', <TechnicalLiaisoningPage />) },
+          // Technical & Liaisoning is a department on Department Reports now.
+          { path: 'technical-liaisoning', element: <Navigate to="/daily-review/reports" replace /> },
         ],
       },
 
