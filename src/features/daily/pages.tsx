@@ -247,6 +247,20 @@ export function DailyReportsPage() {
   const [date, setDate] = useState(todayIST());
   const review = useDailyReview(date);
   const [editing, setEditing] = useState<{ departmentId: string; name: string; report: DeptReport | null } | null>(null);
+  // A department head who does not see every report (e.g. Technical & Liaisoning's
+  // head) sees only the departments they head.
+  const heads = useQuery({
+    queryKey: ['my-head-departments'],
+    enabled: can.scope !== 'all',
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('my_head_departments');
+      if (error) throw error;
+      return (data ?? []) as string[];
+    },
+    staleTime: 5 * 60_000,
+  });
+  const headOnly = can.scope !== 'all' && (heads.data?.length ?? 0) > 0;
+  const departments = (review.data?.departments ?? []).filter((d) => !headOnly || heads.data!.includes(d.department_id));
 
   const refresh = async () => {
     await qc.invalidateQueries({ queryKey: ['daily-review'] });
@@ -271,9 +285,11 @@ export function DailyReportsPage() {
             <Input type="date" value={date} max={todayIST()} onChange={(e) => setDate(e.target.value)} className="w-44" />
           </label>
           <div className="flex flex-wrap gap-2 text-sm">
+            {!headOnly && (
             <Badge variant="secondary">
               {fmtNumber(t?.reported)} of {fmtNumber(t?.departments)} reported
             </Badge>
+            )}
             {safeNum(t?.critical) > 0 && <Badge variant="destructive">{fmtNumber(t?.critical)} critical</Badge>}
             {safeNum(t?.needs_attention) > 0 && <Badge variant="warning">{fmtNumber(t?.needs_attention)} need attention</Badge>}
             {safeNum(t?.with_issues) > 0 && <Badge variant="info">{fmtNumber(t?.with_issues)} with issues</Badge>}
@@ -291,13 +307,13 @@ export function DailyReportsPage() {
         <Card>
           <ErrorState message={errorMessage(review.error)} onRetry={() => review.refetch()} />
         </Card>
-      ) : !review.data?.departments?.length ? (
+      ) : !departments.length ? (
         <Card>
           <EmptyState icon={ClipboardList} title="No departments" description="Departments are managed under HR → Departments." />
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {review.data.departments.map((d) => (
+          {departments.map((d) => (
             <Card key={d.department_id}>
               <CardHeader className="flex-row items-start justify-between gap-2">
                 <div>

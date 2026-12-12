@@ -2867,6 +2867,39 @@ console.log('\nDiwakar Connect channel forms');
   cleared.ok && cleared.cleared === 1 && gone === 0 ? ok('a blank reading clears it') : bad('clear', JSON.stringify(cleared));
 }
 
+console.log('\nDepartment heads file their own department');
+{
+  const COORD = (await asSystem("select id from auth.users where email = 'coordinator@diwakarsolar.test'")).rows[0].id;
+  const tl = await id(`select id from public.departments where name = 'Technical & Liaisoning'`);
+  const hr = await id(`select id from public.departments where code = 'HR'`);
+  const emp = await id(`insert into public.employees (full_name, department_id) values ('Pranshu Rai', $1) returning id`, [tl]);
+  await asSystem(`update public.departments set head_employee_id = $1 where id = $2`, [emp, tl]);
+  const HEAD = await createAuthUser('pranshu.rai@diwakarsolar.test', 'Pranshu Rai');
+  await expectOk('the head gets the Employee and Department Head roles', OWNER, `select public.admin_save_user($1, $2, true)`,
+    [HEAD, JSON.stringify({ full_name: 'Pranshu Rai', employee_id: emp, role_ids: [role.employee, role.department_head] })]);
+  await signIn(HEAD);
+  const day = '2025-01-15';   // a day with no reports in the test data
+  await expectValue('Department Reports opens for the head', HEAD, `select public.has_permission('daily.reports', 'view')`, true);
+  await expectValue('and knows which department is theirs', HEAD, `select public.my_head_departments() = array[$1::uuid]`, true, [tl]);
+  const rep = (await as(COORD, `select public.save_daily_report($1::jsonb, $2::jsonb) id`,
+    [JSON.stringify({ department_id: tl, report_date: day, status: 'submitted' }),
+     JSON.stringify([{ label: 'Net metering file, Bassi', value: 'In progress', note: 'Timeline: 5 Dec' }])])).rows[0].id;
+  await as(COORD, `select public.save_daily_report($1::jsonb, $2::jsonb)`,
+    [JSON.stringify({ department_id: hr, report_date: day, status: 'submitted', work_completed: 'Payroll closed' }), '[]']);
+  await expectValue('the head sees the report the CCM filed for their department', HEAD,
+    `select count(*)::int from public.daily_reports where report_date = $1::date and department_id = $2`, 1, [day, tl]);
+  await expectValue('but not other departments’ reports', HEAD,
+    `select count(*)::int from public.daily_reports where report_date = $1::date and department_id = $2`, 0, [day, hr]);
+  await expectOk('the head updates their department’s report', HEAD, `select public.save_daily_report($1::jsonb, $2::jsonb, $3)`,
+    [JSON.stringify({ department_id: tl, report_date: day, status: 'submitted', work_completed: 'All files moving' }),
+     JSON.stringify([{ label: 'Net metering file, Bassi', value: 'Completed', note: null }]), rep]);
+  await expectValue('the change is saved', COORD,
+    `select (select value from public.daily_report_items where report_id = $1) || ' / ' || work_completed from public.daily_reports where id = $1`,
+    'Completed / All files moving', [rep]);
+  await expectError('the head cannot write CCM remarks', HEAD,
+    `insert into public.review_actions (report_id, action, comment) values ($1, 'ccm_remark', 'x')`, 'row-level security', [rep]);
+}
+
 console.log('\nDeactivation');
 await expectOk('Admin deactivates Technician', ADMIN, `select public.admin_set_user_status($1, 'inactive')`, [TECH]);
 await expectValue('deactivated user loses every permission immediately', TECH, `select public.has_permission('dashboard','view')`, false);
