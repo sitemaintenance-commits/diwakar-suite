@@ -18,7 +18,8 @@
     "om:history": "node scripts/om-history.mjs",
     "dev:demo": "vite --mode demo",
     "test:connect": "node --test worker/connect/connect.test.ts",
-    "typecheck:worker": "tsc -p worker/tsconfig.json"
+    "typecheck:worker": "tsc -p worker/tsconfig.json",
+    "test:worker": "node --test worker/connect/connect.test.ts worker/recruitment/recruitment.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.5",

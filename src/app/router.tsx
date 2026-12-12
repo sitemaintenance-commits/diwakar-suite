@@ -22,6 +22,7 @@ import { WorkHistoryPage } from '@/features/hr/worklog/WorkHistoryPage';
 import { ScorecardPage } from '@/features/hr/worklog/ScorecardPage';
 import { DailyReportsPage, ManagementReviewPage, ReviewSummaryPage } from '@/features/daily/pages';
 import { TourProgrammePage } from '@/features/hr/tours/TourProgrammePage';
+import { RecruitmentPage } from '@/features/hr/recruitment/RecruitmentPage';
 import { SolarSitesPage as SitePortfolioPage } from '@/features/portfolio/SolarSitesPage';
 import { ReportsPage } from '@/features/reports/ReportsPage';
 import { LeadsPage } from '@/features/crm/leads/LeadsPage';
@@ -229,6 +230,7 @@ export const router = createBrowserRouter([
           { path: 'performance', element: guard('hr.performance', <PerformancePage />) },
           { path: 'leave', element: guard('hr.leave', <LeavePage />) },
           { path: 'tour-programme', element: guard('hr.tours', <TourProgrammePage />) },
+          { path: 'recruitment', element: guard('hr.recruitment', <RecruitmentPage />) },
           { path: 'tasks', element: guard('tasks', <TasksPage />) },
           { path: 'departments', element: guard('hr.org', <DepartmentsPage />) },
           // Daily Review moved out of HR; keep the old paths working.

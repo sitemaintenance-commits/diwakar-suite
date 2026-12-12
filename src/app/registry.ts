@@ -160,6 +160,7 @@ export const BUILT_MODULES = new Set<string>([
   'hr.scorecard',
   'hr.leave',
   'hr.tours',
+  'hr.recruitment',
   'tasks',
   'hr.org',
   'daily.reports',

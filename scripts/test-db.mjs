@@ -2900,6 +2900,56 @@ console.log('\nDepartment heads file their own department');
     `insert into public.review_actions (report_id, action, comment) values ($1, 'ccm_remark', 'x')`, 'row-level security', [rep]);
 }
 
+console.log('\nRecruitment from the HR mailbox');
+{
+  const KEY = 'connect-integration-key-for-the-tests-0123456789';   // set by the Connect tests
+  const call = (sql, params) => as(null, sql, params);
+  const val = async (sql, params) => (await call(sql, params)).rows[0]?.v;
+  const HRA = (await asSystem("select id from auth.users where email = 'hr.tours@diwakarsolar.test'")).rows[0].id;   // HR Admin
+  const EMP = (await asSystem("select id from auth.users where email = 'ketan.login@diwakarsolar.test'")).rows[0].id; // Employee
+  const save = (p) => val(`select public.recruitment_save($1, $2::jsonb) v`, [KEY, JSON.stringify(p)]);
+
+  try { await call(`select public.recruitment_save('wrong-key-wrong-key-wrong-key-wrong', '{}'::jsonb)`); bad('wrong key refused', 'succeeded'); }
+  catch (e) { /not allowed/i.test(e.message) ? ok('a wrong integration key is refused') : bad('wrong key', e.message); }
+
+  const first = await save({ message_id: 'g1', thread_id: 't1', email: 'Ravi@Example.com', kind: 'resume', subject: 'CV - Solar Technician',
+    received_at: '2026-12-12T05:00:00Z', cv: { name: 'Ravi Kumar', phone: '+91 98290 00000', total_experience: '4 years', current_company: 'Sun Power O&M', position_applied: 'Solar Technician', skills: 'Inverters, SCADA' },
+    cv_file_name: 'Ravi_CV.pdf', attachments: [{ name: 'Ravi_CV.pdf', mime: 'application/pdf' }] });
+  first.candidate_id && first.send_form === true ? ok('a new CV makes a candidate and asks for the form to be sent') : bad('first CV', JSON.stringify(first));
+  const C = first.candidate_id;
+  (await save({ message_id: 'g1', email: 'ravi@example.com', kind: 'resume' })).duplicate === true
+    ? ok('the same e-mail is never handled twice') : bad('duplicate', 'not flagged');
+  await call(`select public.recruitment_form_sent($1, $2)`, [KEY, C]);
+  const again = await save({ message_id: 'g2', thread_id: 't9', email: 'ravi@example.com', kind: 'resume', cv: { name: 'Ravi Kumar', education: 'ITI Electrician, 2019' } });
+  again.send_form === false ? ok('a second CV from the same address updates the row and does not send the form again') : bad('second CV', JSON.stringify(again));
+  const reply = await save({ message_id: 'g3', thread_id: 't1', email: 'ravi@example.com', kind: 'reply', received_at: '2026-12-12T08:00:00Z',
+    form: { name: 'Ravi Kumar Sharma', current_company: 'Sun Power Pvt Ltd', current_ctc: '3.2 LPA', expected_ctc: '4 LPA', notice_period: '15 days', currently_working: 'Yes', contact_no: 'N/A' } });
+  reply.kind === 'reply' ? ok('the form reply is saved') : bad('reply', JSON.stringify(reply));
+  const row = (await asSystem(`select * from public.candidates where id = $1`, [C])).rows[0];
+  row.status === 'form_received' && row.name === 'Ravi Kumar Sharma' && row.current_company === 'Sun Power Pvt Ltd'
+    && row.phone === '+91 98290 00000' && row.current_ctc === '3.2 LPA' && row.education === 'ITI Electrician, 2019'
+    && row.total_experience === '4 years' && row.gmail_thread_ids.length === 2
+    ? ok('the form wins over the CV, the CV fills the blanks ("N/A" is ignored), both threads are kept')
+    : bad('merge', JSON.stringify(row).slice(0, 400));
+  const stranger = await save({ message_id: 'g4', email: 'someone@else.com', kind: 'reply', form: { name: 'X', current_ctc: '1', expected_ctc: '2' } });
+  stranger.kind === 'ignored' && !stranger.candidate_id ? ok('a "reply" from someone never written to is ignored') : bad('stranger', JSON.stringify(stranger));
+  try { await call(`select public.recruitment_cv_link($1, $2, 'https://evil.example/cv.pdf')`, [KEY, C]); bad('only Drive links', 'accepted'); }
+  catch (e) { /Google Drive/.test(e.message) ? ok('only Google Drive links are kept for the CV') : bad('cv link', e.message); }
+  await call(`select public.recruitment_cv_link($1, $2, 'https://drive.google.com/file/d/abc/view', 'Ravi_CV.pdf')`, [KEY, C]);
+
+  // In the Suite
+  await expectRows('HR sees the candidate', HRA, `select 1 from public.candidates where id = $1`, 1, [C]);
+  await expectRows('an employee does not', EMP, `select 1 from public.candidates`, 0);
+  await expectOk('HR shortlists the candidate and corrects a detail', HRA,
+    `update public.candidates set status = 'shortlisted', notice_period = '30 days', hr_notes = 'Call on Monday' where id = $1`, [C]);
+  await expectOk('what came from the mailbox cannot be rewritten', HRA,
+    `update public.candidates set email = 'x@y.com', form_data = '{}'::jsonb, cv_url = null where id = $1`, [C]);
+  await expectValue('…and stays as it came', HRA,
+    `select email || ' / ' || (form_data->>'current_ctc') || ' / ' || cv_url || ' / ' || status || ' / ' || notice_period from public.candidates where id = $1`,
+    'ravi@example.com / 3.2 LPA / https://drive.google.com/file/d/abc/view / shortlisted / 30 days', [C]);
+  await expectRows('HR sees the e-mails of the candidate', HRA, `select 1 from public.candidate_messages where candidate_id = $1`, 3, [C]);
+}
+
 console.log('\nDeactivation');
 await expectOk('Admin deactivates Technician', ADMIN, `select public.admin_set_user_status($1, 'inactive')`, [TECH]);
 await expectValue('deactivated user loses every permission immediately', TECH, `select public.has_permission('dashboard','view')`, false);
