@@ -453,9 +453,25 @@ await asUser(OWNER, async (tx) => {
       'Priority: RVUNL EMD refund and the inverter 2 fault at Sadas.')`);
 });
 
+// Recruitment: a few candidates from the HR mailbox
+await db.query(`insert into public.candidates (email, name, phone, position_applied, total_experience, solar_om_experience,
+    current_company, current_location, notice_period, current_ctc, expected_ctc, education, skills, status, first_mail_at, last_mail_at, form_sent_at, cv_url)
+  values
+  ('ravi@example.com', 'Ravi Kumar', '+91 98290 00000', 'Solar Technician', '4 years 6 months', '3 years', 'Sun Power O&M', 'Bikaner', '15 days', '3.2 LPA', '4 LPA',
+   'ITI Electrician, 2019', 'Inverters, ACDB, DCDB, Earthing, Multimeter, Module cleaning, Preventive maintenance', 'form_received', now() - interval '2 days', now() - interval '1 day', now() - interval '2 days', 'https://drive.google.com/file/d/demo/view'),
+  ('sunil@example.com', 'Sunil Meena', '+91 94140 11111', 'O&M Engineer', '3 years', '1 year', 'Green Energy Pvt Ltd', 'Jaipur', '30 days', '4.8 LPA', '6 LPA',
+   'B.Tech Electrical, 2021', 'SCADA, transformer, HT, switchyard, DGR', 'form_sent', now() - interval '1 day', now() - interval '1 day', now() - interval '1 day', 'https://drive.google.com/file/d/demo2/view'),
+  ('pooja@example.com', 'Pooja Sharma', '+91 99280 22222', 'Accounts Executive', '2 years', null, 'ABC Traders', 'Jaipur', null, null, null,
+   'B.Com, 2022', 'Tally, GST, Excel', 'form_sent', now() - interval '3 hours', now() - interval '3 hours', now() - interval '3 hours', null),
+  ('amit@example.com', 'Amit Singh', '+91 98870 33333', 'Graphic Designer', '1 year', null, null, 'Ajmer', null, null, null,
+   null, 'Photoshop', 'form_sent', now() - interval '5 hours', now() - interval '5 hours', now() - interval '5 hours', null)`);
+
 // ---------------------------------------------------------------- PostgREST-ish reads
 // Canned reads that return the shapes the app requests (embeds included).
 const READ_SQL = {
+  candidates: `select c.*, public.candidate_ats(c) as candidate_ats from public.candidates c where c.deleted_at is null order by c.last_mail_at desc nulls last`,
+  candidate_messages: `select * from public.candidate_messages order by received_at`,
+  recruitment_roles: `select * from public.recruitment_roles order by sort_order, name`,
   // Procurement
   proc_items: `select * from public.proc_items where deleted_at is null order by name`,
   proc_requisitions: `select r.*, coalesce((select json_agg(l order by l.sort_order) from public.proc_requisition_lines l where l.requisition_id = r.id), '[]') as lines

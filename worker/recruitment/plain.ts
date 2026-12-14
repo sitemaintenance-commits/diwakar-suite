@@ -25,6 +25,7 @@ const FORM_LABELS: [RegExp, FormField][] = [
   [/^current\s+(monthly\s+)?in[-\s]?hand|^(monthly\s+)?in[-\s]?hand/i, 'current_in_hand'],
   [/^current\s+ctc|^present\s+ctc/i, 'current_ctc'],
   [/^expected\s+(ctc|salary)/i, 'expected_ctc'],
+  [/^(highest\s+)?(educational\s+|education\s+)?(qualification|education)\b(?!\s+details\s*$)/i, 'education'],
   [/^(hometown|home\s+town|permanent\s+address)/i, 'hometown'],
   [/^preferred\s+(job\s+)?location/i, 'preferred_location'],
   [/^(contact|mobile|phone)(\s+no\.?|\s+number)?/i, 'contact_no'],
@@ -33,7 +34,7 @@ const FORM_LABELS: [RegExp, FormField][] = [
 ];
 
 /** Lines of the form that are headings, not questions. */
-const HEADINGS = /^(diwakar renewable|please share|candidate information form|general details|for solar technician|current employment details|compensation details|personal details|thanks|hr team)/i;
+const HEADINGS = /^(diwakar renewable|please share|candidate information form|general details|for solar technician|current employment details|compensation details|education details\s*$|personal details|thanks|hr team)/i;
 
 const tidy = (s: string) => s.replace(/^[\s*•\-–:|]+/, '').replace(/[\s*|]+$/, '').trim();
 const BLANK = /^(n\/?a|nil|none|null|-+|_+|\.+)$/i;

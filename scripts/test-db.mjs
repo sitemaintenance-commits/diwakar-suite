@@ -2948,6 +2948,33 @@ console.log('\nRecruitment from the HR mailbox');
     `select email || ' / ' || (form_data->>'current_ctc') || ' / ' || cv_url || ' / ' || status || ' / ' || notice_period from public.candidates where id = $1`,
     'ravi@example.com / 3.2 LPA / https://drive.google.com/file/d/abc/view / shortlisted / 30 days', [C]);
   await expectRows('HR sees the e-mails of the candidate', HRA, `select 1 from public.candidate_messages where candidate_id = $1`, 3, [C]);
+
+  // Education from the form, and the ATS score by role
+  await save({ message_id: 'g5', thread_id: 't1', email: 'ravi@example.com', kind: 'reply',
+    form: { education: 'Diploma in Electrical Engineering, 2018', notice_period: '30 days', expected_ctc: '4 LPA' } });
+  await expectValue('the education answered in the form wins over the CV', HRA,
+    `select education from public.candidates where id = $1`, 'Diploma in Electrical Engineering, 2018', [C]);
+  await expectValue('years of experience are read from free text', HRA,
+    `select concat_ws(' / ', app.years_of('4 years 6 months'), app.years_of('3+ yrs'), app.years_of('18 months'), app.years_of('Fresher'), app.years_of('5'), coalesce(app.years_of('a lot')::text, 'null'))`,
+    '4.5 / 3 / 1.5 / 0 / 5 / null');
+  const ats = (await as(HRA, `select public.candidate_ats(c) v from public.candidates c where id = $1`, [C])).rows[0].v;
+  ats.role === 'Solar Technician' && ats.auto === true && ats.score > 0 && ats.score <= 100
+    && ats.parts.experience === 30 && ats.parts.education === 20 && ats.matched.includes('inverter') && ats.matched.includes('solar')
+    ? ok(`the role is recognised from "position applied" and scored (${ats.score}/100)`) : bad('ATS', JSON.stringify(ats));
+  const n = (await as(HRA, `select count(*)::int v from public.recruitment_roles`)).rows[0].v;
+  n >= 7 ? ok('the usual roles are ready') : bad('roles', String(n));
+  await expectRows('an employee does not see the roles', EMP, `select 1 from public.recruitment_roles`, 0);
+  await expectError('an employee cannot add a role', EMP,
+    `insert into public.recruitment_roles (name) values ('Hacker')`, 'row-level security');
+  await expectOk('HR adds a role', HRA,
+    `insert into public.recruitment_roles (name, keywords, min_years, education_words, solar_required) values ('Drone Pilot', '{drone,dgca}', 1, '{dgca licence}', false)`);
+  await expectOk('HR sets the candidate\'s role by hand', HRA,
+    `update public.candidates set role_id = (select id from public.recruitment_roles where name = 'Drone Pilot') where id = $1`, [C]);
+  const set = (await as(HRA, `select public.candidate_ats(c) v from public.candidates c where id = $1`, [C])).rows[0].v;
+  set.role === 'Drone Pilot' && set.auto === false && set.parts.skills === 0 && set.parts.education === 8 && set.parts.solar === 10
+    ? ok(`the hand-set role wins, and the score follows it (${set.score}/100)`) : bad('ATS by hand', JSON.stringify(set));
+  const none = (await as(HRA, `select public.candidate_ats(jsonb_populate_record(null::public.candidates, '{"position_applied": "Astronaut"}'::jsonb)) v`)).rows[0].v;
+  none.score === null && none.role === null ? ok('no recognisable role: no score (HR picks the role)') : bad('no role', JSON.stringify(none));
 }
 
 console.log('\nDeactivation');

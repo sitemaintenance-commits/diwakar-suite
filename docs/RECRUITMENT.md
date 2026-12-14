@@ -18,6 +18,14 @@ Resumes e-mailed to **hr_admin@diwakarsolar.com** become candidates on
 5. The CV is saved in the mailbox's Google Drive, folder **Suite – Candidate CVs**,
    viewable by anyone at diwakarsolar.com with the link ("Open CV" in the Suite).
 
+Every candidate gets an **ATS score** (0–100) for their role, worked out by
+the database from what was read: skills & keywords 40, experience 30,
+education 20, solar experience 10. The role is recognised from "position
+applied for" (or HR picks it on the candidate). HR edits the roles — how each
+is recognised, its keywords, minimum years, qualifications, whether solar
+experience counts — under **Roles & scoring**; every score follows at once.
+The form also asks for the **highest qualification** (the Education column).
+
 HR sees every candidate like a sheet, changes the status (New CV → Form sent →
 Form received → Shortlisted / Interview / On hold / Rejected / Hired), corrects
 details, writes notes, and exports Excel.
@@ -30,6 +38,7 @@ Suite or the AI.
 ## Setting it up (once)
 
 **1. Database.** Apply `supabase/migrations/20261212000002_recruitment.sql`
+and then `20261214000001_recruitment_ats_education.sql`
 (SQL Editor or `npx supabase db push`). It uses the Suite integration key
 already set up for Diwakar Connect (`SUITE_CONNECT_KEY`, see docs/CONNECT.md).
 

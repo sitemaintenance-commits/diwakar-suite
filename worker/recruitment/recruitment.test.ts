@@ -112,7 +112,7 @@ test('AI answers are cleaned: "N/A" dropped, the form counts as answered only wi
 
 test('the form text is the one HR sends', () => {
   assert.match(FORM_TEXT, /^Diwakar Renewable & Infra Pvt\. Ltd\.\n\nPlease share the following details for further processing:/);
-  for (const q of ['Name:', 'Total Experience in Solar Ground-Mounted O&M:', 'Currently Working (Yes/No):', 'Current Monthly In-Hand Salary:', 'Hometown / Permanent Address:', 'Email Id:']) {
+  for (const q of ['Name:', 'Highest Qualification (ITI / Diploma / Degree, Branch, Year of Passing):', 'Total Experience in Solar Ground-Mounted O&M:', 'Currently Working (Yes/No):', 'Current Monthly In-Hand Salary:', 'Hometown / Permanent Address:', 'Email Id:']) {
     assert.ok(FORM_TEXT.includes(q), q);
   }
   assert.match(FORM_HTML, /<b>Thanks &amp; Regards,<\/b>/);
@@ -150,13 +150,14 @@ test('text matching reads the filled Candidate Information Form, blanks and head
     'Position Applied for: Solar Technician', 'Total Experience in Solar Ground-Mounted O&M: 3 years',
     'Current Company Name: ABC Solar Pvt Ltd', 'Current Location: Bikaner', 'Currently Working (Yes/No): Yes',
     'Current Position:', 'Current Department: N/A', 'Notice Period - 30 days', 'Current CTC: 3.6 LPA',
-    'Current Monthly In-Hand Salary: ₹26,000', 'Expected CTC:', '4.5 LPA', 'Hometown / Permanent Address: Jaipur',
+    'Current Monthly In-Hand Salary: ₹26,000', 'Expected CTC:', '4.5 LPA', '', 'Education Details', '',
+    'Highest Qualification (ITI / Diploma / Degree, Branch, Year of Passing): ITI Electrician, 2017', 'Hometown / Permanent Address: Jaipur',
     'Preferred Job Location: Rajasthan', 'Contact No: 98290 12345', 'Email Id: sunil@example.com',
   ].join('\n');
   assert.deepEqual(readForm(body), {
     name: 'Sunil Meena', total_experience: '5 years', position_applied: 'Solar Technician', solar_om_experience: '3 years',
     current_company: 'ABC Solar Pvt Ltd', current_location: 'Bikaner', currently_working: 'Yes', notice_period: '30 days',
-    current_ctc: '3.6 LPA', current_in_hand: '₹26,000', expected_ctc: '4.5 LPA', hometown: 'Jaipur',
+    current_ctc: '3.6 LPA', current_in_hand: '₹26,000', expected_ctc: '4.5 LPA', education: 'ITI Electrician, 2017', hometown: 'Jaipur',
     preferred_location: 'Rajasthan', contact_no: '98290 12345', email: 'sunil@example.com',
   });
 });

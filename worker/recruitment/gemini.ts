@@ -9,7 +9,7 @@ export const CV_FIELDS = [
 export const FORM_FIELDS = [
   'name', 'total_experience', 'position_applied', 'solar_om_experience', 'current_company', 'current_location',
   'currently_working', 'current_position', 'current_department', 'notice_period', 'current_ctc', 'current_in_hand',
-  'expected_ctc', 'hometown', 'preferred_location', 'contact_no', 'email',
+  'expected_ctc', 'education', 'hometown', 'preferred_location', 'contact_no', 'email',
 ] as const;
 
 export interface Attachment { name: string; mime: string; size?: number; data?: string; text?: string }
@@ -40,7 +40,7 @@ export const PROMPT = `You read one e-mail that arrived in the HR mailbox of Diw
 
 1. has_resume: true only if an attachment (or the e-mail itself) is a job applicant's resume / CV / bio-data. Invoices, quotations, certificates alone, ID cards, offer letters, brochures and reports are NOT resumes. resume_file: the attachment's file name.
 2. cv: if there is a resume, copy from it: name, email, phone (with country code if written), position_applied (the job they want, from the CV or the e-mail subject/body), total_experience (e.g. "4 years 6 months"), solar_om_experience (experience in solar plant O&M, if stated), current_company, current_position, current_location, hometown, education (highest qualification, institute, year), skills (comma separated, at most 12), summary (one plain sentence about the candidate).
-3. form: our "Candidate Information Form" asks: Name, Total Overall Experience, Position Applied for, Total Experience in Solar Ground-Mounted O&M, Current Company Name, Current Location, Currently Working (Yes/No), Current Position, Current Department, Notice Period, Current CTC, Current Monthly In-Hand Salary, Expected CTC, Hometown / Permanent Address, Preferred Job Location, Contact No, Email Id. If the e-mail body contains the candidate's answers to it, put them in form (current_ctc, current_in_hand, expected_ctc exactly as written, e.g. "3.6 LPA" or "₹25,000"; currently_working "Yes"/"No"). answered_form: true if at least three questions are answered. The body may still contain our blank form quoted below the reply: ignore questions left empty.
+3. form: our "Candidate Information Form" asks: Name, Total Overall Experience, Position Applied for, Total Experience in Solar Ground-Mounted O&M, Current Company Name, Current Location, Currently Working (Yes/No), Current Position, Current Department, Notice Period, Current CTC, Current Monthly In-Hand Salary, Expected CTC, Highest Qualification (put it in education: qualification, branch, institute, year as written), Hometown / Permanent Address, Preferred Job Location, Contact No, Email Id. If the e-mail body contains the candidate's answers to it, put them in form (current_ctc, current_in_hand, expected_ctc exactly as written, e.g. "3.6 LPA" or "₹25,000"; currently_working "Yes"/"No"). answered_form: true if at least three questions are answered. The body may still contain our blank form quoted below the reply: ignore questions left empty.
 
 Rules: copy only what is written, never guess or invent; use null for anything not given. Keep values short.`;
 
