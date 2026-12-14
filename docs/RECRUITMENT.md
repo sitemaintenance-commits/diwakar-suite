@@ -7,7 +7,7 @@ Resumes e-mailed to **hr_admin@diwakarsolar.com** become candidates on
    looks at new e-mail every 10 minutes.
 2. For an e-mail with an attachment (PDF, Word, image), it asks the Suite
    (`POST https://suite.diwakarsolar.com/api/recruitment/intake`). The Suite's
-   worker uses Gemini to tell a **resume / CV** from other attachments
+   worker uses Gemini (a free key, see below) to tell a **resume / CV** from other attachments
    (invoices, quotations, certificates…) and reads the CV: name, phone,
    experience, current company, education, skills…
 3. For a new candidate, the script **replies once in the thread** with the
@@ -39,10 +39,33 @@ Variables and Secrets → type **Secret**):
 | Name | Value |
 | --- | --- |
 | `RECRUITMENT_INTAKE_SECRET` | a random string of 32+ characters you make up |
-| `GEMINI_API_KEY` | the same Google AI key the Suite's Tender AI uses |
+| `GEMINI_API_KEY` | optional: a **free** Gemini key (below). Leave it out to use text matching only |
 | `SUITE_CONNECT_KEY` | already set for Connect (the integration key) |
 
-Optional plain variable `GEMINI_MODEL` (default `gemini-flash-latest`).
+Optional plain variable `GEMINI_MODEL` (default `gemini-flash-latest`; on a
+busy or used-up free quota it tries `gemini-flash-lite-latest`).
+
+**The free Gemini key.** Do *not* reuse the Tender AI key: that project has
+billing on, so every call there is charged. Make a separate one:
+
+1. Open https://aistudio.google.com/apikey, signed in to a Google account.
+2. **Create API key** → **Create API key in new project**.
+3. Do **not** set up billing on that project. Without billing Google only
+   allows the free tier: never charged; when the day's free requests are used
+   up it answers "quota exceeded" until the next day.
+4. Copy the key into the worker secret `GEMINI_API_KEY`.
+
+Note: on the free tier Google may use what is sent (CVs and replies) to
+improve its products. If that is not acceptable, leave `GEMINI_API_KEY` out
+and the Suite reads everything by text matching.
+
+**Without AI (text matching).** Used when there is no key, and automatically
+whenever Gemini answers with an error or quota exceeded, so no e-mail is
+lost. It reads the form replies line by line (`Current CTC: 3.6 LPA`), takes
+the name, e-mail and job (from the subject) of a CV, and the phone and
+experience from a Word CV. It cannot read inside PDFs or photos, so HR opens
+those CVs with **Open CV**. An e-mail read this way has the note
+"read without AI" in the candidate's e-mail list.
 
 **3. The script in the HR mailbox.** Signed in to Google as hr_admin@diwakarsolar.com:
 
@@ -59,7 +82,9 @@ To stop it: script editor → Triggers (clock icon) → delete the trigger.
 
 ## Costs and limits
 
-- Gemini: a few paise per CV or reply (Flash model).
+- Gemini free key: no charge. Free daily limits are set by Google and change
+  from time to time; for a few dozen CVs a day they are normally enough, and
+  past them the text matching takes over.
 - Up to 15 e-mails are read per 10-minute run (about 2,000 a day).
 - Attachments over 15 MB and old binary .doc files are kept by name only;
   the candidate still gets the form, and HR opens the CV in Gmail.

@@ -117,3 +117,58 @@ test('the form text is the one HR sends', () => {
   }
   assert.match(FORM_HTML, /<b>Thanks &amp; Regards,<\/b>/);
 });
+
+// ---------------------------------------------------------------- without AI
+import { readForm, readMailPlain } from './plain.ts';
+
+test('no Gemini key: a CV is still saved (text matching) and the form is sent', async () => {
+  const { d, calls, ai } = deps({ recruitment_lookup: NEW, recruitment_save: { candidate_id: 'c1', send_form: true, kind: 'resume' } }, CV_READING);
+  const r = await (await handleRecruitment(req({ action: 'message', message: MSG }), { ...ENV, GEMINI_API_KEY: '' }, d)).json();
+  assert.equal(ai(), 0);
+  assert.equal(r.kind, 'resume'); assert.equal(r.send_form, true); assert.equal(r.read_by, 'text');
+  const saved = calls.find((c) => c.fn === 'recruitment_save')!.args.p as Record<string, any>;
+  assert.equal(saved.cv.name, 'Ravi Kumar');
+  assert.equal(saved.cv.email, 'ravi@example.com');
+  assert.equal(saved.cv.position_applied, 'Solar Technician');
+  assert.match(saved.note, /without AI/);
+});
+
+test('free Gemini quota used up: falls back to text matching, nothing is lost', async () => {
+  const x = deps({ recruitment_lookup: { seen: false, candidate: { id: 'c1', form_sent_at: '2026-12-10T10:00:00Z' } },
+    recruitment_save: { candidate_id: 'c1', send_form: false, kind: 'reply' } });
+  x.d.read = async () => { throw new Error('Gemini is not available just now (429 quota).'); };
+  const body = 'Name: Ravi Kumar\nCurrent CTC: 3.2 LPA\nExpected CTC: 4 LPA\nNotice Period: 15 days';
+  const r = await (await handleRecruitment(req({ action: 'message', message: { ...MSG, id: 'm2', attachments: [], body } }), ENV, x.d)).json();
+  assert.equal(r.kind, 'reply'); assert.equal(r.read_by, 'text');
+  const saved = x.calls.find((c) => c.fn === 'recruitment_save')!.args.p as Record<string, any>;
+  assert.deepEqual(saved.form, { name: 'Ravi Kumar', current_ctc: '3.2 LPA', expected_ctc: '4 LPA', notice_period: '15 days' });
+});
+
+test('text matching reads the filled Candidate Information Form, blanks and headings skipped', () => {
+  const body = [
+    'Candidate Information Form', '', 'Name: Sunil Meena', 'Total Overall Experience: 5 years',
+    'Position Applied for: Solar Technician', 'Total Experience in Solar Ground-Mounted O&M: 3 years',
+    'Current Company Name: ABC Solar Pvt Ltd', 'Current Location: Bikaner', 'Currently Working (Yes/No): Yes',
+    'Current Position:', 'Current Department: N/A', 'Notice Period - 30 days', 'Current CTC: 3.6 LPA',
+    'Current Monthly In-Hand Salary: ₹26,000', 'Expected CTC:', '4.5 LPA', 'Hometown / Permanent Address: Jaipur',
+    'Preferred Job Location: Rajasthan', 'Contact No: 98290 12345', 'Email Id: sunil@example.com',
+  ].join('\n');
+  assert.deepEqual(readForm(body), {
+    name: 'Sunil Meena', total_experience: '5 years', position_applied: 'Solar Technician', solar_om_experience: '3 years',
+    current_company: 'ABC Solar Pvt Ltd', current_location: 'Bikaner', currently_working: 'Yes', notice_period: '30 days',
+    current_ctc: '3.6 LPA', current_in_hand: '₹26,000', expected_ctc: '4.5 LPA', hometown: 'Jaipur',
+    preferred_location: 'Rajasthan', contact_no: '98290 12345', email: 'sunil@example.com',
+  });
+});
+
+test('text matching tells a CV from an invoice, and reads a Word CV', () => {
+  const invoice = readMailPlain({ from_email: 'a@vendor.com', subject: 'Invoice for December', body: 'Please find attached', attachments: [{ name: 'Invoice_123.pdf', mime: 'application/pdf' }] }, false);
+  assert.equal(invoice.has_resume, false);
+  const word = readMailPlain({ from_email: 'ravi@example.com', from_name: 'Ravi Kumar', subject: 'Hello', body: '',
+    attachments: [{ name: 'Ravi.docx', mime: 'application/msword', text: 'Ravi Kumar\nMobile: +91 98290 00000\nExperience: 4 years 6 months in solar O&M\nEducation: ITI Electrician\nSkills: inverters' }] }, false);
+  assert.equal(word.has_resume, true);
+  assert.equal(word.cv.phone, '+91 98290 00000');
+  assert.equal(word.cv.total_experience, '4 years 6 months');
+  const reply = readMailPlain({ from_email: 'ravi@example.com', body: 'Thanks, will share soon', attachments: [] }, true);
+  assert.equal(reply.answered_form, false);
+});

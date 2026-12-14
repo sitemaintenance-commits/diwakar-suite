@@ -9,7 +9,8 @@
 //   { action: 'cv_link', candidate_id, url, file_name } → { ok: true }   (the CV saved in Google Drive)
 //
 // Authorization: Bearer <RECRUITMENT_INTAKE_SECRET>.
-import { readMail, type Attachment, type MailForAi } from './gemini.ts';
+import { readMail, type Attachment, type MailForAi, type MailReading } from './gemini.ts';
+import { readMailPlain } from './plain.ts';
 import { FORM_HTML, FORM_TEXT } from './form.ts';
 
 export interface RecruitmentEnv {
@@ -97,19 +98,33 @@ async function message(m: Record<string, unknown> | undefined, env: RecruitmentE
     await save(deps, m, email, 'ignored', {}, {}, null, 'no CV attachment');
     return { ok: true, kind: 'ignored', send_form: false };
   }
-  if (!env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not set on the worker.');
-
   const mail: MailForAi = {
     from_email: email, from_name: typeof m.from_name === 'string' ? m.from_name : undefined,
     subject: typeof m.subject === 'string' ? m.subject : '', body: typeof m.body === 'string' ? m.body : '', attachments,
   };
-  const models = [env.GEMINI_MODEL || 'gemini-flash-latest', 'gemini-flash-lite-latest'].filter((x, i, a) => a.indexOf(x) === i);
-  const reading = await (deps.read ?? readMail)(mail, env.GEMINI_API_KEY, models, deps.fetch);
+  // Gemini (free key) when set; plain text matching without a key, or when
+  // the free quota is used up or Gemini is down -- the e-mail is never lost.
+  let reading: MailReading;
+  let readBy = 'ai';
+  if (env.GEMINI_API_KEY) {
+    const models = [env.GEMINI_MODEL || 'gemini-flash-latest', 'gemini-flash-lite-latest'].filter((x, i, a) => a.indexOf(x) === i);
+    try {
+      reading = await (deps.read ?? readMail)(mail, env.GEMINI_API_KEY, models, deps.fetch);
+    } catch (e) {
+      console.warn('recruitment: AI not available, reading by text matching', e);
+      reading = readMailPlain(mail, isReply);
+      readBy = 'text';
+    }
+  } else {
+    reading = readMailPlain(mail, isReply);
+    readBy = 'text';
+  }
 
   const kind = isReply && reading.answered_form ? 'reply' : reading.has_resume ? 'resume' : isReply ? 'reply' : 'ignored';
   const cvFile = reading.has_resume ? attachments.find((a) => a.name === reading.resume_file) ?? attachments[0] : null;
   const saved = await save(deps, m, email, kind, reading.has_resume ? reading.cv : {}, kind === 'reply' ? reading.form : {},
-    cvFile, kind === 'ignored' ? 'attachments are not a resume' : null);
+    cvFile, [kind === 'ignored' ? 'attachments are not a resume' : null,
+      readBy === 'text' ? 'read without AI (text matching): please check the details' : null].filter(Boolean).join('; ') || null);
 
   return {
     ok: true,
@@ -117,6 +132,7 @@ async function message(m: Record<string, unknown> | undefined, env: RecruitmentE
     candidate_id: saved?.candidate_id ?? null,
     send_form: Boolean(saved?.send_form),
     resume_file: cvFile?.name ?? null,
+    read_by: readBy,
     ...(saved?.send_form ? { reply: { text: FORM_TEXT, html: FORM_HTML } } : {}),
   };
 }
