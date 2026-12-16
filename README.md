@@ -3,6 +3,7 @@
 One website, one login, one database, one permission system for Diwakar Renewable & Infra Pvt. Ltd. It replaces the HR/PMS, Daily Review CRM, Project CRM and O&M CRM applications with native modules.
 
 - **Architecture and roadmap:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Files in Cloudflare R2, Supabase free plan:** [docs/R2_STORAGE.md](docs/R2_STORAGE.md)
 - **Stack:** React 19 · Vite · TypeScript · Tailwind CSS v4 · shadcn/ui · React Router · TanStack Query · Supabase (Auth, Postgres + RLS, Storage, Edge Functions) · Cloudflare Workers (static assets)
 
 ## What is built

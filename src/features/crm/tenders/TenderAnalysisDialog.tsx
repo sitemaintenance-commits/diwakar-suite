@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { files as fileStore } from '@/lib/files';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
@@ -52,7 +53,7 @@ export function TenderAnalysisDialog({ open, onOpenChange, tenderId, onCreated }
       if (!existing) for (const file of files) {
         if (!/\.pdf$/i.test(file.name) || new TextDecoder().decode(await file.slice(0, 5).arrayBuffer()) !== '%PDF-') throw new Error(`${file.name} is not a PDF.`);
         const path = `${auth.user.id}/${crypto.randomUUID()}/${file.name.replace(/[^\w.\-() ]/g, '_').slice(-120)}`;
-        const up = await supabase.storage.from('tender-analysis').upload(path, file, { contentType: 'application/pdf' });
+        const up = await fileStore.from('tender-analysis').upload(path, file, { contentType: 'application/pdf' });
         if (up.error) throw up.error;
         uploaded.push({ path, name: file.name });
       }
@@ -70,7 +71,7 @@ export function TenderAnalysisDialog({ open, onOpenChange, tenderId, onCreated }
   async function attachToTender(id: string) {
     if (!job?.result) return;
     for (const file of job.files) {
-      const downloaded = await supabase.storage.from('tender-analysis').download(file.path);
+      const downloaded = await fileStore.from('tender-analysis').download(file.path);
       if (downloaded.error) throw downloaded.error;
       await uploadDocument({ moduleKey: 'crm.tenders', entityType: 'tender', entityId: id,
         file: new File([downloaded.data], file.name, { type: 'application/pdf' }), category: 'Tender analysis source' });

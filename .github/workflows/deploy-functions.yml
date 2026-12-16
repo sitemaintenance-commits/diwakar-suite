@@ -1,0 +1,24 @@
+# Deploys the Supabase Edge Functions that read or write files (and the
+# others with them). Run by hand: GitHub → Actions → "Deploy Edge Functions".
+# Needs the repository secret SUPABASE_ACCESS_TOKEN (supabase.com →
+# Account → Access Tokens). docs/R2_STORAGE.md
+name: Deploy Edge Functions
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          for f in admin-users tender-ai send-document sheet-sync; do
+            npx -y supabase@latest functions deploy "$f" --project-ref mqcnyqvaaiqrzpfvbjbr --use-api
+          done
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

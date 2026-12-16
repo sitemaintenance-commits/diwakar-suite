@@ -7,6 +7,7 @@
 //   * Share file -- on a phone (and Chrome / Edge on Windows) the file itself
 //     goes to their Gmail / Outlook / WhatsApp app.
 import { useEffect, useState } from 'react';
+import { files } from '@/lib/files';
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { toast } from 'sonner';
 import { Link2, Loader2, Mail, Send, Share2 } from 'lucide-react';
@@ -89,7 +90,7 @@ export function SendDocumentDialog({ doc, onClose }: { doc: SendableDoc | null; 
   async function share() {
     setBusy('share');
     try {
-      const { data, error } = await supabase.storage.from('documents').download(d.storage_path);
+      const { data, error } = await files.from('documents').download(d.storage_path);
       if (error || !data) throw error ?? new Error('Could not read the file.');
       const file = new File([data], d.file_name, { type: d.mime_type || data.type || 'application/octet-stream' });
       if (!navigator.canShare?.({ files: [file] })) {
@@ -112,7 +113,7 @@ export function SendDocumentDialog({ doc, onClose }: { doc: SendableDoc | null; 
     const tab = where === 'gmail' ? window.open('', '_blank') : null;
     setBusy(where);
     try {
-      const { data, error } = await supabase.storage.from('documents')
+      const { data, error } = await files.from('documents')
         .createSignedUrl(d.storage_path, LINK_DAYS * 24 * 3600, { download: d.file_name });
       if (error || !data) throw error ?? new Error('Could not make a link.');
       const body = `${message ? `${message}\n\n` : ''}${d.file_name}:\n${data.signedUrl}\n\n(The link works for ${LINK_DAYS} days.)`;

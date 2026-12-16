@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { files } from '@/lib/files';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Camera, KeyRound, Loader2, MapPin, Save, ShieldCheck, UserRound } from 'lucide-react';
@@ -52,14 +53,14 @@ export function ProfilePage() {
     setUploading(true);
     const ext = file.type.split('/')[1].replace('jpeg', 'jpg');
     const path = `${profile!.id}/avatar-${Date.now()}.${ext}`;
-    const up = await supabase.storage.from('avatars').upload(path, file, { upsert: false, contentType: file.type });
+    const up = await files.from('avatars').upload(path, file, { upsert: false, contentType: file.type });
     if (up.error) {
       setUploading(false);
       return toast.error(errorMessage(up.error));
     }
     const old = profile!.avatar_path;
     const { error } = await supabase.from('profiles').update({ avatar_path: path }).eq('id', profile!.id);
-    if (!error && old) await supabase.storage.from('avatars').remove([old]);
+    if (!error && old) await files.from('avatars').remove([old]);
     setUploading(false);
     if (error) return toast.error(errorMessage(error));
     toast.success('Photo updated');

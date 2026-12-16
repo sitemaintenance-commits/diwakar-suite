@@ -19,6 +19,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import nodemailer from 'npm:nodemailer@6.9.16';
 import { Buffer } from 'node:buffer';
 import { corsHeaders, json } from '../_shared/cors.ts';
+import { bindFiles, filesFor } from '../_shared/files.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -48,10 +49,10 @@ Deno.serve(async (req) => {
     return json(req, { error: 'Email is not set up yet. Use Open in Gmail or Share file for now.', code: 'not_configured' }, 503);
   }
 
-  const caller = createClient(SUPABASE_URL, ANON_KEY, {
+  const caller = bindFiles(createClient(SUPABASE_URL, ANON_KEY, {
     global: { headers: { Authorization: authHeader } },
     auth: { persistSession: false, autoRefreshToken: false },
-  });
+  }), authHeader);
 
   try {
     const { data: userData, error: userErr } = await caller.auth.getUser();
@@ -83,7 +84,7 @@ Deno.serve(async (req) => {
 
     const attachments = [];
     for (const d of docs) {
-      const { data: blob, error } = await caller.storage.from('documents').download(d.storage_path);
+      const { data: blob, error } = await filesFor(caller).from('documents').download(d.storage_path);
       if (error || !blob) return json(req, { error: `Could not read ${d.file_name}.` }, 403);
       attachments.push({
         filename: d.file_name,

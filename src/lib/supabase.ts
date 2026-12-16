@@ -1,4 +1,5 @@
 import { createClient, FunctionsHttpError } from '@supabase/supabase-js';
+import { files } from '@/lib/files';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -54,6 +55,6 @@ export async function selectAll<R extends { data: unknown[] | null; error: unkno
 /** Short-lived signed URL for a private storage object (avatars etc.). */
 export async function signedUrl(bucket: string, path: string | null | undefined, expiresIn = 3600) {
   if (!path) return null;
-  const { data } = await supabase.storage.from(bucket).createSignedUrl(path, expiresIn);
+  const { data } = await files.from(bucket).createSignedUrl(path, expiresIn);
   return data?.signedUrl ?? null;
 }

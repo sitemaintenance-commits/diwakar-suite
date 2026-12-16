@@ -2,6 +2,7 @@
 // in the private "documents" bucket. list_documents() returns only what
 // the section permissions let the caller see, with what they may do.
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { files } from '@/lib/files';
 import { supabase } from '@/lib/supabase';
 
 export interface LibraryDoc {
@@ -144,7 +145,7 @@ export async function uploadSectionDocument(opts: {
   if (opts.file.size > MAX_FILE_BYTES) throw new Error(`${opts.file.name} is larger than 50 MB.`);
   const safeName = opts.file.name.replace(/[^\w.\-() ]+/g, '_').slice(-120);
   const path = `${opts.moduleKey}/section/${crypto.randomUUID()}-${safeName}`;
-  const up = await supabase.storage.from('documents').upload(path, opts.file, { contentType: opts.file.type || undefined });
+  const up = await files.from('documents').upload(path, opts.file, { contentType: opts.file.type || undefined });
   if (up.error) throw up.error;
   const { data, error } = await supabase.from('documents').insert({
     module_key: opts.moduleKey,
@@ -162,7 +163,7 @@ export async function uploadSectionDocument(opts: {
     size_bytes: opts.file.size,
   }).select('id').single();
   if (error) {
-    await supabase.storage.from('documents').remove([path]); // keep storage and table in step
+    await files.from('documents').remove([path]); // keep storage and table in step
     throw error;
   }
   return data.id as string;
@@ -194,14 +195,14 @@ export async function updateDocument(id: string, patch: { category: string | nul
 export async function removeDocument(doc: Pick<LibraryDoc, 'id' | 'storage_path'>) {
   const { error } = await supabase.from('documents').delete().eq('id', doc.id);
   if (error) throw error;
-  await supabase.storage.from('documents').remove([doc.storage_path]);
+  await files.from('documents').remove([doc.storage_path]);
 }
 
 /** Opens the file: shown in the browser (preview) or saved (download). */
 export async function openDocument(doc: Pick<LibraryDoc, 'storage_path' | 'file_name'>, download: boolean) {
   // Open the tab first: a popup opened after an await is often blocked.
   const tab = download ? null : window.open('about:blank', '_blank');
-  const { data, error } = await supabase.storage
+  const { data, error } = await files
     .from('documents')
     .createSignedUrl(doc.storage_path, 300, download ? { download: doc.file_name } : undefined);
   if (error) {
@@ -223,7 +224,7 @@ export const canPreview = (doc: Pick<LibraryDoc, 'mime_type' | 'file_name'>) =>
 export const isWorkbook = (doc: Pick<LibraryDoc, 'file_name'>) => /\.xls[xm]$/i.test(doc.file_name);
 
 export async function fetchDocumentBlob(doc: Pick<LibraryDoc, 'storage_path'>) {
-  const { data, error } = await supabase.storage.from('documents').download(doc.storage_path);
+  const { data, error } = await files.from('documents').download(doc.storage_path);
   if (error) throw error;
   return data;
 }

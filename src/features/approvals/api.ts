@@ -2,6 +2,7 @@
 // company. Every read and change goes through the database functions,
 // which decide who sees and does what (the tables are closed to the app).
 import { useQuery } from '@tanstack/react-query';
+import { files } from '@/lib/files';
 import { supabase } from '@/lib/supabase';
 import type { BadgeTone } from '@/lib/types';
 
@@ -474,7 +475,7 @@ export async function uploadApprovalFile(requestId: string, file: File, opts: { 
   if (problem) throw new Error(problem);
   const safe = file.name.replace(/[^\w.\-() ]+/g, '_').slice(-120);
   const path = `approvals/${requestId}/${crypto.randomUUID()}-${safe}`;
-  const up = await supabase.storage.from('documents').upload(path, file, { contentType: file.type || undefined });
+  const up = await files.from('documents').upload(path, file, { contentType: file.type || undefined });
   if (up.error) throw up.error;
   const { error } = await supabase.rpc('approval_add_document', {
     p_request: requestId,
@@ -482,13 +483,13 @@ export async function uploadApprovalFile(requestId: string, file: File, opts: { 
     p_document: opts.documentId ?? null,
   });
   if (error) {
-    await supabase.storage.from('documents').remove([path]); // keep storage and the record in step
+    await files.from('documents').remove([path]); // keep storage and the record in step
     throw error;
   }
 }
 
 export async function fileUrl(v: DocVersion, download: boolean) {
-  const { data, error } = await supabase.storage
+  const { data, error } = await files
     .from('documents')
     .createSignedUrl(v.storage_path, 300, download ? { download: v.file_name } : undefined);
   if (error) throw error;

@@ -33,6 +33,7 @@ import { PDFDocument } from 'npm:pdf-lib@1.17.1';
 import { ApiError, FinishReason, GoogleGenAI, type GenerateContentResponse, type Part } from 'npm:@google/genai@2.24.0';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders, json } from '../_shared/cors.ts';
+import { bindFiles, filesFor } from '../_shared/files.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -650,7 +651,7 @@ async function lookup(body: { images?: unknown; text?: unknown }, caller: Supaba
       const check = await checkTenderPdf(bytes, name, found.fields ?? {}, deadline);
       if (!check.accept) throw new Error(check.reason);
       const path = `${userId}/${crypto.randomUUID()}/${name}`;
-      const uploaded = await caller.storage.from('tender-analysis').upload(path, bytes, { contentType: 'application/pdf' });
+      const uploaded = await filesFor(caller).from('tender-analysis').upload(path, bytes, { contentType: 'application/pdf' });
       if (uploaded.error) throw uploaded.error;
       pdf = { name, data: '', storage_path: path, url: d.url, size: bytes.byteLength };
       break;
@@ -924,7 +925,7 @@ async function createAnalysisJob(caller: SupabaseClient, authHeader: string, use
       const inputs: PdfInput[] = [];
       let total = 0;
       for (const file of files) {
-        const result = await caller.storage.from('tender-analysis').download(file.path);
+        const result = await filesFor(caller).from('tender-analysis').download(file.path);
         if (result.error) throw result.error;
         total += result.data.size;
         if (total > MAX_FILE_BYTES) throw new Error('The combined PDF package exceeds 50 MB.');
@@ -1065,7 +1066,7 @@ async function summarize(caller: SupabaseClient, body: { pdf?: { data?: string }
     const { data: doc, error } = await caller.from('documents').select('storage_path, mime_type, size_bytes').eq('id', body.document_id).single();
     if (error || !doc) throw new HttpError(404, 'Document not found.');
     if ((doc.size_bytes ?? 0) > MAX_FILE_BYTES) throw new HttpError(400, 'The document is larger than 50 MB.');
-    const file = await caller.storage.from('documents').download(doc.storage_path);
+    const file = await filesFor(caller).from('documents').download(doc.storage_path);
     if (file.error) throw new HttpError(403, file.error.message);
     return await analyseFiles(caller, [{ blob: file.data, name: doc.storage_path.split('/').pop() ?? 'tender.pdf' }], Date.now() + REQUEST_BUDGET_MS);
   }
@@ -1083,10 +1084,10 @@ Deno.serve(async (req) => {
 
   const authHeader = req.headers.get('Authorization');
   if (!authHeader?.startsWith('Bearer ')) return json(req, { error: 'Not signed in.' }, 401);
-  const caller = createClient(SUPABASE_URL, ANON_KEY, {
+  const caller = bindFiles(createClient(SUPABASE_URL, ANON_KEY, {
     global: { headers: { Authorization: authHeader } },
     auth: { persistSession: false, autoRefreshToken: false },
-  });
+  }), authHeader);
 
   try {
     const { data: userData, error: userErr } = await caller.auth.getUser();

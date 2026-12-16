@@ -2,11 +2,11 @@
 // (PDF) and a summary, then a pre-filled tender. Also the AI summary card on
 // the tender page.
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import { files } from '@/lib/files';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { AlertTriangle, CheckCircle2, Copy, Download, ExternalLink, FileText, ImagePlus, Loader2, RotateCcw, Sparkles, Upload, X } from 'lucide-react';
 import { errorMessage } from '@/lib/errors';
-import { supabase } from '@/lib/supabase';
 import { TenderAnalysisDialog } from './TenderAnalysisDialog';
 import { fmtDateTime, fmtINR } from '@/lib/format';
 import type { Tender, TenderAiSummary, TenderBrief } from '@/lib/types';
@@ -361,7 +361,7 @@ export function TenderAiDialog({ open, onOpenChange, onCreated }: { open: boolea
 
   async function onDownloadPdf() {
     if (!result?.pdf?.storage_path) return;
-    const { data, error } = await supabase.storage.from('tender-analysis').createSignedUrl(result.pdf.storage_path, 120, { download: result.pdf.name });
+    const { data, error } = await files.from('tender-analysis').createSignedUrl(result.pdf.storage_path, 120, { download: result.pdf.name });
     if (error) return toast.error(errorMessage(error));
     window.open(data.signedUrl, '_blank', 'noopener');
   }
@@ -379,7 +379,7 @@ export function TenderAiDialog({ open, onOpenChange, onCreated }: { open: boolea
   async function afterCreate(id: string) {
     if (!result) return;
     if (result.pdf) {
-      const stored = result.pdf.storage_path ? await supabase.storage.from('tender-analysis').download(result.pdf.storage_path) : null;
+      const stored = result.pdf.storage_path ? await files.from('tender-analysis').download(result.pdf.storage_path) : null;
       if (stored?.error) throw stored.error;
       const file = stored?.data ? new File([stored.data], result.pdf.name, { type: 'application/pdf' }) : base64ToFile(result.pdf.data, result.pdf.name);
       await uploadDocument({ moduleKey: 'crm.tenders', entityType: 'tender', entityId: id, file, category: 'NIT / tender document' });

@@ -1,6 +1,7 @@
 // Client side of the tender-ai Edge Function: find a tender from a
 // screenshot or text, fetch its official PDF and summarise it.
 import { FunctionsHttpError } from '@supabase/supabase-js';
+import { files } from '@/lib/files';
 import { supabase } from '@/lib/supabase';
 import type { TenderAiSummary, TenderBrief } from '@/lib/types';
 
@@ -72,7 +73,7 @@ export async function uploadAnalysisPdf(file: File): Promise<StoredFile> {
   if (authError || !auth.user) throw new Error('Please sign in again.');
   if (!/\.pdf$/i.test(file.name) || new TextDecoder().decode(await file.slice(0, 5).arrayBuffer()) !== '%PDF-') throw new Error(`${file.name} is not a PDF.`);
   const path = `${auth.user.id}/${crypto.randomUUID()}/${file.name.replace(/[^\w.\-() ]/g, '_').slice(-120)}`;
-  const up = await supabase.storage.from('tender-analysis').upload(path, file, { contentType: 'application/pdf' });
+  const up = await files.from('tender-analysis').upload(path, file, { contentType: 'application/pdf' });
   if (up.error) throw up.error;
   return { path, name: file.name };
 }

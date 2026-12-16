@@ -1,6 +1,7 @@
 // Data access for the CRM modules (leads, tenders, quotations, follow-ups,
 // documents). Every query runs with the user's JWT; RLS decides the rows.
 import { useQuery } from '@tanstack/react-query';
+import { files } from '@/lib/files';
 import { selectAll, supabase } from '@/lib/supabase';
 import { cleanSearch } from '@/features/admin/api';
 import type { DocumentRow, FollowUp, Lead, Quotation, Tender } from '@/lib/types';
@@ -217,7 +218,7 @@ export async function uploadDocument(opts: {
 }) {
   const safeName = opts.file.name.replace(/[^\w.\-() ]+/g, '_').slice(-120);
   const path = `${opts.moduleKey}/${opts.entityId}/${crypto.randomUUID()}-${safeName}`;
-  const up = await supabase.storage.from('documents').upload(path, opts.file, { contentType: opts.file.type || undefined });
+  const up = await files.from('documents').upload(path, opts.file, { contentType: opts.file.type || undefined });
   if (up.error) throw up.error;
   const { error } = await supabase.from('documents').insert({
     module_key: opts.moduleKey,
@@ -231,7 +232,7 @@ export async function uploadDocument(opts: {
     site_id: opts.siteId ?? null,
   });
   if (error) {
-    await supabase.storage.from('documents').remove([path]); // keep storage and table in step
+    await files.from('documents').remove([path]); // keep storage and table in step
     throw error;
   }
 }
@@ -239,11 +240,11 @@ export async function uploadDocument(opts: {
 export async function deleteDocument(doc: DocumentRow) {
   const { error } = await supabase.from('documents').delete().eq('id', doc.id);
   if (error) throw error;
-  await supabase.storage.from('documents').remove([doc.storage_path]);
+  await files.from('documents').remove([doc.storage_path]);
 }
 
 export async function downloadDocument(doc: DocumentRow) {
-  const { data, error } = await supabase.storage.from('documents').createSignedUrl(doc.storage_path, 120, { download: doc.file_name });
+  const { data, error } = await files.from('documents').createSignedUrl(doc.storage_path, 120, { download: doc.file_name });
   if (error) throw error;
   window.open(data.signedUrl, '_blank', 'noopener');
 }

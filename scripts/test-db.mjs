@@ -2977,6 +2977,47 @@ console.log('\nRecruitment from the HR mailbox');
   none.score === null && none.role === null ? ok('no recognisable role: no score (HR picks the role)') : bad('no role', JSON.stringify(none));
 }
 
+console.log('\nFiles in Cloudflare R2 (file_access, asked by the worker)');
+{
+  const can = async (uid, bucket, path, op, owner = null) =>
+    (await as(uid, `select public.file_access($1, $2, $3, $4) v`, [bucket, path, op, owner])).rows[0].v;
+  const check = async (name, got, want) => (got === want ? ok(name) : bad(name, `expected ${want}, got ${got}`));
+  const tender = (await asSystem(`select id from public.tenders limit 1`)).rows[0].id;
+  const docPath = `crm.tenders/${tender}/r2-check-nit.pdf`;
+  await asSystem(`insert into public.documents (module_key, entity_type, entity_id, category, file_name, storage_path)
+    values ('crm.tenders', 'tender', $1, 'NIT', 'nit.pdf', $2)`, [tender, docPath]);
+
+  // Signed out: nothing.
+  try { await can(null, 'avatars', `${TECH}/a.png`, 'read'); bad('anon cannot ask', 'allowed'); }
+  catch (e) { /permission denied/.test(e.message) ? ok('a signed-out caller cannot even ask') : bad('anon', e.message); }
+
+  await check('any active user sees avatars', await can(TECH, 'avatars', `${SALES}/p.png`, 'read'), true);
+  await check('a user uploads into their own avatar folder', await can(TECH, 'avatars', `${TECH}/p.png`, 'write'), true);
+  await check('…not into someone else\'s', await can(TECH, 'avatars', `${SALES}/p.png`, 'write'), false);
+  await check('Admin (Users EDIT) may replace anyone\'s avatar', await can(ADMIN, 'avatars', `${SALES}/p.png`, 'write'), true);
+  await check('a path with ".." is refused', await can(ADMIN, 'avatars', `${ADMIN}/../${SALES}/p.png`, 'write'), false);
+  await check('an absolute path is refused', await can(ADMIN, 'avatars', `/${ADMIN}/p.png`, 'write'), false);
+
+  await check('a document the user can see is readable', await can(SALES, 'documents', docPath, 'read'), true);
+  await check('…not by someone whose role cannot see it', await can(TECH, 'documents', docPath, 'read'), false);
+  await check('a file no record points to cannot be read', await can(ADMIN, 'documents', 'crm.tenders/x/unknown.pdf', 'read'), false);
+  await check('Sales uploads a tender file', await can(SALES, 'documents', `crm.tenders/${tender}/new.pdf`, 'write'), true);
+  await check('the Technician cannot upload one', await can(TECH, 'documents', `crm.tenders/${tender}/new.pdf`, 'write'), false);
+  await check('a blocked file type is refused', await can(ADMIN, 'documents', `crm.tenders/${tender}/run.exe`, 'write'), false);
+  await check('a file at the top (no module folder) is refused', await can(ADMIN, 'documents', 'loose.pdf', 'write'), false);
+  await check('the Technician cannot delete a referenced document', await can(TECH, 'documents', docPath, 'delete'), false);
+  await check('…unless they uploaded it', await can(TECH, 'documents', docPath, 'delete', TECH), true);
+  await check('a file whose record was deleted can be cleaned up', await can(TECH, 'documents', `crm.tenders/${tender}/left-over.pdf`, 'delete'), true);
+  await check('Sales (Tenders EDIT) deletes a tender file', await can(SALES, 'documents', docPath, 'delete'), true);
+
+  await check('tender analysis: own folder with Tenders CREATE', await can(SALES, 'tender-analysis', `${SALES}/job/rfs.pdf`, 'write'), true);
+  await check('tender analysis: not another user\'s folder', await can(ADMIN, 'tender-analysis', `${SALES}/job/rfs.pdf`, 'read'), false);
+  await check('tender analysis: not without Tenders rights', await can(TECH, 'tender-analysis', `${TECH}/job/rfs.pdf`, 'write'), false);
+  await check('an unknown bucket is refused', await can(ADMIN, 'secrets', `${ADMIN}/x`, 'read'), false);
+  await check('an unknown operation is refused', await can(ADMIN, 'avatars', `${ADMIN}/x.png`, 'list'), false);
+  await asSystem(`delete from public.documents where storage_path = $1`, [docPath]);
+}
+
 console.log('\nDeactivation');
 await expectOk('Admin deactivates Technician', ADMIN, `select public.admin_set_user_status($1, 'inactive')`, [TECH]);
 await expectValue('deactivated user loses every permission immediately', TECH, `select public.has_permission('dashboard','view')`, false);

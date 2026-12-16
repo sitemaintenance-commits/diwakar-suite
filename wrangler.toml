@@ -27,6 +27,13 @@ not_found_handling = "single-page-application"
 [triggers]
 crons = ["*/5 * * * *"]
 
+# Files (avatars, documents, tender PDFs) in Cloudflare R2, served by
+# /api/files/* (docs/R2_STORAGE.md). The bucket must exist before deploying:
+# R2 -> Create bucket -> diwakar-suite-files.
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "diwakar-suite-files"
+
 # Public values (the same ones every browser gets). The secrets -- the
 # Connect form secrets, the report webhook and the integration key -- are
 # Worker secrets: see .env.example.

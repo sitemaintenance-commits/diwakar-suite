@@ -5,6 +5,7 @@
 // by date, open one as the familiar report, copy it for WhatsApp or print
 // it. The same form and list sit on each project's page.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { files } from '@/lib/files';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Link } from 'react-router';
@@ -419,7 +420,7 @@ function PhotoStrip({ docs }: { docs: DocumentRow[] }) {
     void (async () => {
       const out: Record<string, string> = {};
       for (const d of docs) {
-        const { data } = await supabase.storage.from('documents').createSignedUrl(d.storage_path, 600);
+        const { data } = await files.from('documents').createSignedUrl(d.storage_path, 600);
         if (data?.signedUrl) out[d.id] = data.signedUrl;
       }
       if (live) setUrls(out);
