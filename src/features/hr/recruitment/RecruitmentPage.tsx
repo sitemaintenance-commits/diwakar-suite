@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/misc';
+import { ctcPerYear } from './ctc';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, SearchInput, StatCard, TableSkeleton } from '@/components/common';
@@ -59,6 +60,7 @@ interface Role {
   education_words: string[]; solar_required: boolean; sort_order: number; is_active: boolean;
 }
 const AUTO = '__auto__';
+type Sort = 'recent' | 'ats' | 'ctc_high' | 'ctc_low';
 
 function atsTone(score: number | null | undefined) {
   if (score == null) return 'bg-muted text-muted-foreground';
@@ -93,7 +95,7 @@ export function RecruitmentPage() {
   const [status, setStatus] = useState(ALL);
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
-  const [sort, setSort] = useState<'recent' | 'ats'>('recent');
+  const [sort, setSort] = useState<Sort>('recent');
   const [roleFilter, setRoleFilter] = useState(ALL);
   const [rolesOpen, setRolesOpen] = useState(false);
 
@@ -121,6 +123,15 @@ export function RecruitmentPage() {
     && (!q || [c.name, c.email, c.phone, c.position_applied, c.current_company, c.current_location, c.hometown, c.skills, c.education]
       .some((v) => v?.toLowerCase().includes(q))));
   if (sort === 'ats') rows.sort((a, b) => (b.candidate_ats?.score ?? -1) - (a.candidate_ats?.score ?? -1));
+  if (sort === 'ctc_high' || sort === 'ctc_low') {
+    // Unreadable or missing expected CTC goes last either way.
+    const dir = sort === 'ctc_high' ? -1 : 1;
+    rows.sort((a, b) => {
+      const x = ctcPerYear(a.expected_ctc); const y = ctcPerYear(b.expected_ctc);
+      if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+      return dir * (x - y);
+    });
+  }
   const count = (s: Status[]) => all.filter((c) => s.includes(c.status)).length;
   const open = all.find((c) => c.id === openId) ?? null;
 
@@ -173,9 +184,10 @@ export function RecruitmentPage() {
               <FilterSelect value={roleFilter} onChange={setRoleFilter}
                 options={[[ALL, 'Any role'], ...(roles.data ?? []).map((r) => [r.id, r.name] as [string, string]), [AUTO, 'No role recognised']]} />
             </div>
-            <div className="w-44">
-              <FilterSelect value={sort} onChange={(v) => setSort(v as 'recent' | 'ats')}
-                options={[['recent', 'Newest first'], ['ats', 'Highest ATS score']]} />
+            <div className="w-60">
+              <FilterSelect value={sort} onChange={(v) => setSort(v as Sort)}
+                options={[['recent', 'Newest first'], ['ats', 'Highest ATS score'],
+                  ['ctc_high', 'Expected CTC: highest first'], ['ctc_low', 'Expected CTC: lowest first']]} />
             </div>
           </div>
           <SearchInput value={search} onChange={setSearch} placeholder="Search name, phone, company, place…" />
@@ -201,7 +213,10 @@ export function RecruitmentPage() {
                 <TableHead>Location</TableHead>
                 <TableHead>Notice</TableHead>
                 <TableHead>Current CTC</TableHead>
-                <TableHead>Expected CTC</TableHead>
+                <TableHead className="cursor-pointer whitespace-nowrap" title="Click to sort by expected CTC (highest / lowest first)"
+                  onClick={() => setSort((s) => (s === 'ctc_high' ? 'ctc_low' : 'ctc_high'))}>
+                  Expected CTC{sort === 'ctc_high' ? ' ↓' : sort === 'ctc_low' ? ' ↑' : ''}
+                </TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>CV</TableHead>
               </TableRow>
