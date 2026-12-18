@@ -62,6 +62,18 @@ interface Role {
 const AUTO = '__auto__';
 type Sort = 'recent' | 'ats' | 'ctc_high' | 'ctc_low';
 
+/** Expected CTC ranges, in lakhs a year: [from, to) -- "to" not included. */
+const CTC_RANGES: Record<string, { label: string; from: number; to: number }> = {
+  upto2: { label: 'Up to 2 LPA', from: 0, to: 2 },
+  '2to3': { label: '2 – 3 LPA', from: 2, to: 3 },
+  '3to4': { label: '3 – 4 LPA', from: 3, to: 4 },
+  '4to6': { label: '4 – 6 LPA', from: 4, to: 6 },
+  '6to10': { label: '6 – 10 LPA', from: 6, to: 10 },
+  above10: { label: 'Above 10 LPA', from: 10, to: Infinity },
+};
+const CTC_NONE = 'none';
+const CTC_CUSTOM = 'custom';
+
 function atsTone(score: number | null | undefined) {
   if (score == null) return 'bg-muted text-muted-foreground';
   if (score >= 75) return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300';
@@ -97,6 +109,9 @@ export function RecruitmentPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [sort, setSort] = useState<Sort>('recent');
   const [roleFilter, setRoleFilter] = useState(ALL);
+  const [ctcFilter, setCtcFilter] = useState(ALL);
+  const [ctcFrom, setCtcFrom] = useState('');
+  const [ctcTo, setCtcTo] = useState('');
   const [rolesOpen, setRolesOpen] = useState(false);
 
   const list = useQuery({
@@ -120,6 +135,7 @@ export function RecruitmentPage() {
   const q = search.trim().toLowerCase();
   const rows = all.filter((c) => (status === ALL || c.status === status)
     && (roleFilter === ALL || (c.candidate_ats?.role_id ?? '') === (roleFilter === AUTO ? '' : roleFilter))
+    && ctcMatches(c.expected_ctc, ctcFilter, ctcFrom, ctcTo)
     && (!q || [c.name, c.email, c.phone, c.position_applied, c.current_company, c.current_location, c.hometown, c.skills, c.education]
       .some((v) => v?.toLowerCase().includes(q))));
   if (sort === 'ats') rows.sort((a, b) => (b.candidate_ats?.score ?? -1) - (a.candidate_ats?.score ?? -1));
@@ -184,6 +200,21 @@ export function RecruitmentPage() {
               <FilterSelect value={roleFilter} onChange={setRoleFilter}
                 options={[[ALL, 'Any role'], ...(roles.data ?? []).map((r) => [r.id, r.name] as [string, string]), [AUTO, 'No role recognised']]} />
             </div>
+            <div className="w-48">
+              <FilterSelect value={ctcFilter} onChange={setCtcFilter}
+                options={[[ALL, 'Any expected CTC'], ...Object.entries(CTC_RANGES).map(([k, r]) => [k, r.label] as [string, string]),
+                  [CTC_CUSTOM, 'Custom range…'], [CTC_NONE, 'Not given / unclear']]} />
+            </div>
+            {ctcFilter === CTC_CUSTOM && (
+              <div className="flex items-center gap-1.5 text-sm">
+                <Input className="h-9 w-20" type="number" min={0} step={0.5} placeholder="From" value={ctcFrom}
+                  onChange={(e) => setCtcFrom(e.target.value)} aria-label="Expected CTC from (LPA)" />
+                <span className="text-muted-foreground">to</span>
+                <Input className="h-9 w-20" type="number" min={0} step={0.5} placeholder="To" value={ctcTo}
+                  onChange={(e) => setCtcTo(e.target.value)} aria-label="Expected CTC to (LPA)" />
+                <span className="text-muted-foreground">LPA</span>
+              </div>
+            )}
             <div className="w-60">
               <FilterSelect value={sort} onChange={(v) => setSort(v as Sort)}
                 options={[['recent', 'Newest first'], ['ats', 'Highest ATS score'],
@@ -519,4 +550,23 @@ function RolesDialog({ roles, canEdit, onClose, onChanged }: {
         }} />
     </>
   );
+}
+
+/**
+ * Whether a candidate's expected CTC falls in the chosen filter. Amounts in
+ * lakhs a year (ctcPerYear reads "4 LPA", "25,000 per month", "35k"...).
+ * A custom range includes both ends; an empty end is open.
+ */
+function ctcMatches(expected: string | null, filter: string, from: string, to: string) {
+  if (filter === ALL) return true;
+  const lakhs = (() => { const v = ctcPerYear(expected); return v === null ? null : v / 100_000; })();
+  if (filter === CTC_NONE) return lakhs === null;
+  if (lakhs === null) return false;
+  if (filter === CTC_CUSTOM) {
+    const lo = from.trim() === '' ? -Infinity : Number(from);
+    const hi = to.trim() === '' ? Infinity : Number(to);
+    return lakhs >= lo && lakhs <= hi;
+  }
+  const r = CTC_RANGES[filter];
+  return r ? lakhs >= r.from && lakhs < r.to : true;
 }
