@@ -3501,5 +3501,21 @@ await expectError('tender user cannot upload to another folder', OWNER, `insert 
 await expectRows('another user cannot read the analysis source', ADMIN, `select id from storage.objects where bucket_id = 'tender-analysis'`, 0);
 await expectError('inactive user cannot upload analysis PDFs', TECH, `insert into storage.objects(bucket_id, name) values ('tender-analysis', $1 || '/source.pdf')`, 'row-level security', [TECH]);
 
+console.log('\nProject Engineer role');
+{
+  const PE = await createAuthUser('project.engineer@diwakarsolar.test', 'Project Engineer One');
+  await expectOk('a Project Engineer login is created (with Employee)', OWNER, `select public.admin_save_user($1, $2, true)`,
+    [PE, JSON.stringify({ full_name: 'Project Engineer One', role_ids: [role.project_engineer, role.employee], all_sites: true })]);
+  await signIn(PE);
+  for (const [m, a, want] of [
+    ['projects.projects', 'view', true], ['projects.milestones', 'edit', true], ['projects.updates', 'create', true],
+    ['projects.approvals', 'edit', true], ['projects.materials', 'create', true], ['projects.bills', 'create', true],
+    ['projects.dpr_filed', 'view', true], ['hr.worklog', 'create', true],
+    ['projects.projects', 'create', false], ['projects.projects', 'delete', false], ['projects.bills', 'approve', false],
+    ['projects.payments', 'view', false], ['hr.employees', 'view', false],
+  ]) await expectValue(`project engineer ${want ? 'can' : 'cannot'} ${a} ${m}`, PE, `select public.has_permission($1, $2)`, want, [m, a]);
+  await expectRows('with All sites, the project engineer sees every project', PE, `select id from public.projects where id = $1`, 1, [PRJ]);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
