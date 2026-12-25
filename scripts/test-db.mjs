@@ -2963,6 +2963,20 @@ console.log('\nRecruitment from the HR mailbox');
     ? ok(`the role is recognised from "position applied" and scored (${ats.score}/100)`) : bad('ATS', JSON.stringify(ats));
   const n = (await as(HRA, `select count(*)::int v from public.recruitment_roles`)).rows[0].v;
   n >= 7 ? ok('the usual roles are ready') : bad('roles', String(n));
+  // Each job title lands on its own role, the specific one before the general one
+  const roleFor = async (position) => (await as(HRA,
+    `select public.candidate_ats(c)->>'role' v from (select (jsonb_populate_record(null::public.candidates, jsonb_build_object('position_applied', $1::text, 'email', 'x@y.z')))::public.candidates c) s`,
+    [position])).rows[0].v;
+  for (const [position, want] of [
+    ['MIS Executive', 'MIS Executive'], ['HR Recruiter', 'HR Recruiter'], ['O&M Manager', 'O&M Manager'],
+    ['Project Engineer', 'Project Engineer'], ['Procurement Engineer (Technical)', 'Procurement (Technical)'],
+    ['CBG Plant Engineer', 'CBG Engineer'], ['Site Technician', 'Site Technician'], ['Cluster Engineer', 'Cluster Engineer'],
+    ['Plant Manager', 'Plant Manager / Site In-charge'], ['Electrician', 'Solar Technician'], ['O&M Engineer', 'O&M Engineer'],
+    ['Accountant', 'Accounts / Admin / HR'],
+  ]) {
+    const got = await roleFor(position);
+    got === want ? ok(`"${position}" is recognised as ${want}`) : bad(`role for ${position}`, String(got));
+  }
   await expectRows('an employee does not see the roles', EMP, `select 1 from public.recruitment_roles`, 0);
   await expectError('an employee cannot add a role', EMP,
     `insert into public.recruitment_roles (name) values ('Hacker')`, 'row-level security');
