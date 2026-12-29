@@ -61,6 +61,7 @@ import {
 import {
   AccountsOverviewPage, BanksPage, BillsPage, InvoicesPage, TransactionsPage,
 } from '@/features/accounts/pages';
+import { LandPage } from '@/features/land/LandPage';
 
 // Every section's page header carries its Documents button.
 registerPageHeaderExtra(SectionDocumentsButton);
@@ -153,6 +154,9 @@ export const router = createBrowserRouter([
           { path: 'banks', element: guard('acc.banks', <BanksPage />) },
         ],
       },
+
+      // Land Management: the land under each plant, its papers and its rent.
+      { path: 'land', element: guard('land.records', <LandPage />) },
 
       // Solar Sites — the fleet overview, deliberately outside O&M.
       { path: 'solar-sites', element: guard('sites.overview', <SitePortfolioPage />) },

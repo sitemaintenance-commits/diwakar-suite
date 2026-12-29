@@ -466,12 +466,35 @@ await db.query(`insert into public.candidates (email, name, phone, position_appl
   ('amit@example.com', 'Amit Singh', '+91 98870 33333', 'Graphic Designer', '1 year', null, null, 'Ajmer', null, null, null,
    null, 'Photoshop', 'form_sent', now() - interval '5 hours', now() - interval '5 hours', now() - interval '5 hours', null)`);
 
+// Land Management: land under two plants, one rent overdue, one due soon
+await db.query(`insert into public.land_parcels (site_id, title, village, tehsil, district, khasra_no, area, area_unit, owner_name, owner_father_name,
+    owner_phone, owner_id_type, owner_id_number, bank_account_name, bank_name, bank_account_no, bank_ifsc, bank_branch,
+    lease_reg_no, lease_reg_date, lease_start, lease_end, rent_amount, rent_frequency, next_due_date, escalation_pct, escalation_every)
+  select s.id, v.title, v.village, v.tehsil, v.district, v.khasra, v.area, 'bigha', v.owner, v.father, v.phone, 'aadhaar', v.idno,
+         v.owner, 'State Bank of India', v.acno, 'SBIN0031234', v.village, v.reg, '2023-03-20', '2023-04-01', '2052-03-31',
+         v.rent, v.freq, (now() at time zone 'Asia/Kolkata')::date + v.due, 5, 3
+  from (values
+    ('Sadas', 'Parcel A', 'Sadas', 'Pisangan', 'Ajmer', '214/2', 18.5, 'Mohan Lal Jat', 'Ram Narayan Jat', '+91 98290 11111', 'XXXX XXXX 4821', '30012345678', 'REG/2023/1187', 185000, 'yearly', -4),
+    ('Sadas', 'Parcel B', 'Sadas', 'Pisangan', 'Ajmer', '215', 9.25, 'Kamla Devi', 'Late Shri Bhanwar Lal', '+91 94140 22222', 'XXXX XXXX 1093', '30098765432', 'REG/2023/1188', 92500, 'half_yearly', 12),
+    ('Thikariya', null, 'Thikariya', 'Sanganer', 'Jaipur', '78/1', 25, 'Gopal Singh Shekhawat', 'Bhawani Singh', '+91 99280 33333', 'XXXX XXXX 7764', '50100223344', 'REG/2022/904', 24000, 'monthly', 45)
+  ) as v(site, title, village, tehsil, district, khasra, area, owner, father, phone, idno, acno, reg, rent, freq, due)
+  join public.sites s on s.name = v.site`);
+await db.query(`insert into public.land_rent_payments (parcel_id, site_id, due_date, amount, paid_on, mode, reference)
+  select p.id, p.site_id, (p.next_due_date - interval '1 year')::date, p.rent_amount, (p.next_due_date - interval '1 year')::date - 2, 'bank_transfer', 'UTR 2309' || left(p.khasra_no, 3)
+  from public.land_parcels p where p.title = 'Parcel A'`);
+await db.query(`insert into public.documents (module_key, entity_type, entity_id, category, file_name, storage_path, site_id, mime_type)
+  select 'land.records', 'land_parcel', p.id, d.cat, d.name, 'land.records/' || p.id || '/' || d.cat || '.pdf', p.site_id, 'application/pdf'
+  from public.land_parcels p cross join (values ('lease_deed', 'Registered lease deed.pdf'), ('mauka_muwana', 'Mauka muwana.pdf'), ('owner_id', 'Aadhaar - Mohan Lal.pdf')) d(cat, name)
+  where p.title = 'Parcel A'`);
+
 // ---------------------------------------------------------------- PostgREST-ish reads
 // Canned reads that return the shapes the app requests (embeds included).
 const READ_SQL = {
   candidates: `select c.*, public.candidate_ats(c) as candidate_ats from public.candidates c where c.deleted_at is null order by c.last_mail_at desc nulls last`,
   candidate_messages: `select * from public.candidate_messages order by received_at`,
   recruitment_roles: `select * from public.recruitment_roles order by sort_order, name`,
+  land_parcels: `select p.*, public.land_rent_status(p) as land_rent_status from public.land_parcels p where p.deleted_at is null order by p.next_due_date nulls last`,
+  land_rent_payments: `select * from public.land_rent_payments where deleted_at is null order by paid_on desc, created_at desc`,
   // Procurement
   proc_items: `select * from public.proc_items where deleted_at is null order by name`,
   proc_requisitions: `select r.*, coalesce((select json_agg(l order by l.sort_order) from public.proc_requisition_lines l where l.requisition_id = r.id), '[]') as lines

@@ -54,6 +54,7 @@ import {
   ArrowLeftRight,
   HandCoins,
   Landmark,
+  LandPlot,
   ReceiptText,
   Wallet,
   type LucideIcon,
@@ -105,6 +106,7 @@ export const ICONS: Record<string, LucideIcon> = {
   ArrowLeftRight,
   HandCoins,
   Landmark,
+  LandPlot,
   ReceiptText,
   Wallet,
 };
@@ -141,6 +143,7 @@ export const BUILT_MODULES = new Set<string>([
   'acc.invoices',
   'acc.bills',
   'acc.banks',
+  'land.records',
   'om.daily_entry',
   'sites.overview',
   'om.sites',
