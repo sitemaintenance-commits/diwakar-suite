@@ -15,12 +15,13 @@ import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { citext } from '@electric-sql/pglite/contrib/citext';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 
 const PORT = 54399;
 const PASSWORD = 'demo1234';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-const db = await PGlite.create({ extensions: { citext, pg_trgm } });
+const db = await PGlite.create({ extensions: { citext, pg_trgm, pgcrypto } });
 await db.exec(readFileSync(join(root, 'scripts', 'supabase-emulation.sql'), 'utf8'));
 const mig = join(root, 'supabase', 'migrations');
 for (const f of readdirSync(mig).filter((f) => f.endsWith('.sql')).sort()) await db.exec(readFileSync(join(mig, f), 'utf8'));
@@ -466,26 +467,54 @@ await db.query(`insert into public.candidates (email, name, phone, position_appl
   ('amit@example.com', 'Amit Singh', '+91 98870 33333', 'Graphic Designer', '1 year', null, null, 'Ajmer', null, null, null,
    null, 'Photoshop', 'form_sent', now() - interval '5 hours', now() - interval '5 hours', now() - interval '5 hours', null)`);
 
-// Land Management: land under two plants, one rent overdue, one due soon
-await db.query(`insert into public.land_parcels (site_id, title, village, tehsil, district, khasra_no, area, area_unit, owner_name, owner_father_name,
-    owner_phone, owner_id_type, owner_id_number, bank_account_name, bank_name, bank_account_no, bank_ifsc, bank_branch,
-    lease_reg_no, lease_reg_date, lease_start, lease_end, rent_amount, rent_frequency, next_due_date, escalation_pct, escalation_every)
-  select s.id, v.title, v.village, v.tehsil, v.district, v.khasra, v.area, 'bigha', v.owner, v.father, v.phone, 'aadhaar', v.idno,
-         v.owner, 'State Bank of India', v.acno, 'SBIN0031234', v.village, v.reg, '2023-03-20', '2023-04-01', '2052-03-31',
-         v.rent, v.freq, (now() at time zone 'Asia/Kolkata')::date + v.due, 5, 3
-  from (values
-    ('Sadas', 'Parcel A', 'Sadas', 'Pisangan', 'Ajmer', '214/2', 18.5, 'Mohan Lal Jat', 'Ram Narayan Jat', '+91 98290 11111', 'XXXX XXXX 4821', '30012345678', 'REG/2023/1187', 185000, 'yearly', -4),
-    ('Sadas', 'Parcel B', 'Sadas', 'Pisangan', 'Ajmer', '215', 9.25, 'Kamla Devi', 'Late Shri Bhanwar Lal', '+91 94140 22222', 'XXXX XXXX 1093', '30098765432', 'REG/2023/1188', 92500, 'half_yearly', 12),
-    ('Thikariya', null, 'Thikariya', 'Sanganer', 'Jaipur', '78/1', 25, 'Gopal Singh Shekhawat', 'Bhawani Singh', '+91 99280 33333', 'XXXX XXXX 7764', '50100223344', 'REG/2022/904', 24000, 'monthly', 45)
-  ) as v(site, title, village, tehsil, district, khasra, area, owner, father, phone, idno, acno, reg, rent, freq, due)
-  join public.sites s on s.name = v.site`);
-await db.query(`insert into public.land_rent_payments (parcel_id, site_id, due_date, amount, paid_on, mode, reference)
-  select p.id, p.site_id, (p.next_due_date - interval '1 year')::date, p.rent_amount, (p.next_due_date - interval '1 year')::date - 2, 'bank_transfer', 'UTR 2309' || left(p.khasra_no, 3)
-  from public.land_parcels p where p.title = 'Parcel A'`);
-await db.query(`insert into public.documents (module_key, entity_type, entity_id, category, file_name, storage_path, site_id, mime_type)
-  select 'land.records', 'land_parcel', p.id, d.cat, d.name, 'land.records/' || p.id || '/' || d.cat || '.pdf', p.site_id, 'application/pdf'
-  from public.land_parcels p cross join (values ('lease_deed', 'Registered lease deed.pdf'), ('mauka_muwana', 'Mauka muwana.pdf'), ('owner_id', 'Aadhaar - Mohan Lal.pdf')) d(cat, name)
-  where p.title = 'Parcel A'`);
+// Land Management: two plants, three parcels, three landowners, three leases
+// (one overdue, one partly paid, one expiring soon), payments, papers.
+{
+  const site = async (n) => (await one(`select id from public.sites where name = $1`, [n])).id;
+  const SADAS = await site('Sadas'), THIK = await site('Thikariya');
+  const today = (await one(`select (now() at time zone 'Asia/Kolkata')::date::text d`)).d;
+  const ins = async (sql, p) => (await one(sql + ' returning id', p)).id;
+  const P1 = await ins(`insert into public.land_parcels (site_id, title, village, tehsil, district, khasra_no, khatauni_no, area, area_unit, ownership_type, address)
+    values ($1, 'Parcel A', 'Sadas', 'Pisangan', 'Ajmer', '214/2', '88', 18.5, 'bigha', 'private_khatedari', 'Near Sadas–Pisangan road')`, [SADAS]);
+  const P2 = await ins(`insert into public.land_parcels (site_id, title, village, tehsil, district, khasra_no, area, area_unit, ownership_type)
+    values ($1, 'Parcel B', 'Sadas', 'Pisangan', 'Ajmer', '215', 9.25, 'bigha', 'agricultural')`, [SADAS]);
+  const P3 = await ins(`insert into public.land_parcels (site_id, title, village, tehsil, district, khasra_no, area, area_unit, ownership_type)
+    values ($1, 'Thikariya land', 'Thikariya', 'Sanganer', 'Jaipur', '78/1', 4.2, 'hectare', 'converted')`, [THIK]);
+  const owner = (sid, n, f, ph, bank, ifsc) => ins(`insert into public.land_owners (site_id, name, father_name, phone, id_type, account_holder, bank_name, bank_branch, ifsc, account_type, bank_status)
+    values ($1, $2, $3, $4, 'aadhaar', $2, $5, 'Pisangan', $6, 'savings', 'not_verified')`, [sid, n, f, ph, bank, ifsc]);
+  const O1 = await owner(SADAS, 'Mohan Lal Jat', 'Ram Narayan Jat', '+91 98290 11111', 'State Bank of India', 'SBIN0031234');
+  const O2 = await owner(SADAS, 'Kamla Devi', 'Late Shri Bhanwar Lal', '+91 94140 22222', 'Bank of Baroda', 'BARB0PISANG');
+  const O3 = await owner(THIK, 'Gopal Singh Shekhawat', 'Bhawani Singh', '+91 99280 33333', 'Punjab National Bank', 'PUNB0123400');
+  await db.query(`insert into app.land_owner_secrets (owner_id, id_number_enc, account_no_enc) select id, app.land_encrypt('4821 7788 4821'), app.land_encrypt('30012345678') from public.land_owners`);
+  await db.query(`select set_config('app.land_secrets', 'on', false)`);
+  await db.query(`update public.land_owners set id_last4 = '4821', account_last4 = '5678', bank_status = 'verified'`);
+  await db.query(`select set_config('app.land_secrets', 'off', false)`);
+  const lease = (p, o, no, start, end, rent, freq, first, pct) => ins(`insert into public.land_leases (parcel_id, owner_id, agreement_no, registration_no, registration_date, start_date, end_date, rent_amount, rent_frequency, first_due_date, escalation_pct, escalation_every)
+    values ($1, $2, $3, 'REG/' || $3, $4::date - 10, $4::date, $5::date, $6, $7, $8::date, $9, 3)`, [p, o, no, start, end, rent, freq, first, pct]);
+  const L1 = await lease(P1, O1, 'LA-2023-1187', '2023-04-01', '2052-03-31', 185000, 'yearly', `${today.slice(0, 4) - 3}-${today.slice(5, 10) > '01-05' ? today.slice(5, 7) : '01'}-01`, 5);
+  // Parcel A: yearly, due date 4 days ago this year.
+  await db.query(`update public.land_leases set first_due_date = ($2::date - 4 - interval '3 years')::date where id = $1`, [L1, today]);
+  const L2 = await lease(P2, O2, 'LA-2023-1188', '2023-04-01', null, 46250, 'half_yearly', null, 5);
+  await db.query(`update public.land_leases set first_due_date = ($2::date + 12 - interval '36 months')::date where id = $1`, [L2, today]);
+  const L3 = await lease(P3, O3, 'LA-2022-904', '2022-01-01', null, 24000, 'monthly', null, 0);
+  await db.query(`update public.land_leases set end_date = ($2::date + 75), first_due_date = ($2::date - 20 - interval '12 months')::date where id = $1`, [L3, today]);
+  // Pay everything that fell due before this month, part-pay one, leave Parcel A's latest overdue.
+  await db.query(`insert into public.land_rent_payments (installment_id, amount, paid_on, mode, reference)
+    select i.id, i.amount, i.due_date - 2, 'bank_transfer', 'UTR' || to_char(i.due_date, 'YYMMDD') || i.seq
+    from public.land_rent_installments i where i.due_date < $1::date - 30`, [today]);
+  await db.query(`insert into public.land_rent_payments (installment_id, amount, paid_on, mode, reference, remarks)
+    select i.id, 10000, $1::date - 5, 'upi', 'UPI 4411', 'Part payment, rest promised next week'
+    from public.land_rent_installments i where i.lease_id = $2 and i.due_date between $1::date - 30 and $1::date order by i.due_date limit 1`, [today, L3]);
+  const doc = (mod, ent, id, sid, cat, name) => db.query(`insert into public.documents (module_key, entity_type, entity_id, category, file_name, storage_path, site_id, mime_type, details)
+    values ($1, $2, $3::uuid, $4, $5, $1 || '/' || $3::text || '/' || $4 || '.pdf', $6, 'application/pdf', '{"version":"1"}')`, [mod, ent, id, cat, name, sid]);
+  await doc('land.documents', 'land_lease', L1, SADAS, 'lease_deed', 'Registered lease deed - Parcel A.pdf');
+  await doc('land.documents', 'land_parcel', P1, SADAS, 'mauka_muwana', 'Mauka muwana - 214-2.pdf');
+  await doc('land.documents', 'land_parcel', P1, SADAS, 'surveyor_report', 'Survey report - 214-2.pdf');
+  await doc('land.sensitive', 'land_owner', O1, SADAS, 'owner_id', 'Aadhaar - Mohan Lal.pdf');
+  await doc('land.sensitive', 'land_owner', O1, SADAS, 'bank_details', 'SBI passbook - Mohan Lal.pdf');
+  await doc('land.documents', 'land_lease', L3, THIK, 'lease_deed', 'Lease deed - Thikariya.pdf');
+  await db.query(`select app.send_land_reminders()`);
+}
 
 // ---------------------------------------------------------------- PostgREST-ish reads
 // Canned reads that return the shapes the app requests (embeds included).
@@ -493,8 +522,12 @@ const READ_SQL = {
   candidates: `select c.*, public.candidate_ats(c) as candidate_ats from public.candidates c where c.deleted_at is null order by c.last_mail_at desc nulls last`,
   candidate_messages: `select * from public.candidate_messages order by received_at`,
   recruitment_roles: `select * from public.recruitment_roles order by sort_order, name`,
-  land_parcels: `select p.*, public.land_rent_status(p) as land_rent_status from public.land_parcels p where p.deleted_at is null order by p.next_due_date nulls last`,
-  land_rent_payments: `select * from public.land_rent_payments where deleted_at is null order by paid_on desc, created_at desc`,
+  land_parcels: `select * from public.land_parcels where deleted_at is null order by parcel_code`,
+  land_owners: `select id, site_id, name, father_name, phone, alt_phone, email, address, id_type, id_last4, account_holder, bank_name, bank_branch, account_last4, ifsc, account_type, upi_id, bank_status, bank_verified_at, remarks, created_at, deleted_at from public.land_owners where deleted_at is null order by name`,
+  land_leases: `select * from public.land_leases where deleted_at is null order by start_date desc`,
+  land_rent_installments: `select i.*, public.land_inst_state(i) as land_inst_state from public.land_rent_installments i where not i.cancelled order by due_date`,
+  land_rent_payments: `select * from public.land_rent_payments order by paid_on desc, created_at desc`,
+  land_reminder_log: `select * from public.land_reminder_log order by created_at desc`,
   // Procurement
   proc_items: `select * from public.proc_items where deleted_at is null order by name`,
   proc_requisitions: `select r.*, coalesce((select json_agg(l order by l.sort_order) from public.proc_requisition_lines l where l.requisition_id = r.id), '[]') as lines

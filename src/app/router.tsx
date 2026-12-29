@@ -61,7 +61,11 @@ import {
 import {
   AccountsOverviewPage, BanksPage, BillsPage, InvoicesPage, TransactionsPage,
 } from '@/features/accounts/pages';
-import { LandPage } from '@/features/land/LandPage';
+import {
+  LandCalendarPage, LandDashboardPage, LandDocumentsPage, LandLeasesPage, LandOwnersPage, LandPlantPage, LandRecordsPage,
+  LandRemindersPage, LandRentPage, LandSettingsPage,
+} from '@/features/land/pages';
+import { LandReportsPage } from '@/features/land/reports';
 
 // Every section's page header carries its Documents button.
 registerPageHeaderExtra(SectionDocumentsButton);
@@ -155,8 +159,24 @@ export const router = createBrowserRouter([
         ],
       },
 
-      // Land Management: the land under each plant, its papers and its rent.
-      { path: 'land', element: guard('land.records', <LandPage />) },
+      // Land Management: land, landowners, leases, papers and rent of every plant.
+      {
+        path: 'land',
+        element: <Outlet />,
+        children: [
+          { index: true, element: guard('land.dashboard', <LandDashboardPage />) },
+          { path: 'records', element: guard('land.records', <LandRecordsPage />) },
+          { path: 'plant/:siteId', element: guard('land.records', <LandPlantPage />) },
+          { path: 'owners', element: guard('land.owners', <LandOwnersPage />) },
+          { path: 'leases', element: guard('land.leases', <LandLeasesPage />) },
+          { path: 'documents', element: guard('land.documents', <LandDocumentsPage />) },
+          { path: 'rent', element: guard('land.rent', <LandRentPage />) },
+          { path: 'calendar', element: guard('land.calendar', <LandCalendarPage />) },
+          { path: 'reminders', element: guard('land.reminders', <LandRemindersPage />) },
+          { path: 'reports', element: guard('land.reports', <LandReportsPage />) },
+          { path: 'settings', element: guard('land.settings', <LandSettingsPage />) },
+        ],
+      },
 
       // Solar Sites — the fleet overview, deliberately outside O&M.
       { path: 'solar-sites', element: guard('sites.overview', <SitePortfolioPage />) },

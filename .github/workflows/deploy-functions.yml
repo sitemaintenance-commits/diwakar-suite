@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: 22
       - run: |
-          for f in admin-users tender-ai send-document sheet-sync; do
+          for f in admin-users tender-ai send-document sheet-sync land-reminders; do
             npx -y supabase@latest functions deploy "$f" --project-ref mqcnyqvaaiqrzpfvbjbr --use-api --yes
           done
         env:

@@ -9,6 +9,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { citext } from '@electric-sql/pglite/contrib/citext';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const migrationsDir = join(root, 'supabase', 'migrations');
 
-const db = await PGlite.create({ extensions: { citext, pg_trgm } });
+const db = await PGlite.create({ extensions: { citext, pg_trgm, pgcrypto } });
 
 // ---------------------------------------------------------------- Supabase emulation
 const emulation = readFileSync(join(root, 'scripts', 'supabase-emulation.sql'), 'utf8');
@@ -29,7 +30,7 @@ for (const file of readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).
   } catch (e) {
     console.error(`\nMIGRATION FAILED: ${file}\n${e.message}`);
     // Locate the failing statement: replay the file chunk by chunk on a fresh db.
-    const probe = await PGlite.create({ extensions: { citext, pg_trgm } });
+    const probe = await PGlite.create({ extensions: { citext, pg_trgm, pgcrypto } });
     await probe.exec(emulation);
     for (const prev of readdirSync(migrationsDir).filter((f) => f.endsWith('.sql') && f < file).sort()) {
       await probe.exec(readFileSync(join(migrationsDir, prev), 'utf8'));
@@ -3533,84 +3534,181 @@ console.log('\nProject Engineer role');
 
 console.log('\nLand Management');
 {
-  const LACC = await createAuthUser('land.accounts@diwakarsolar.test', 'Land Accountant');
-  await expectOk('an accountant login (all plants) is created', OWNER, `select public.admin_save_user($1, $2, true)`,
-    [LACC, JSON.stringify({ full_name: 'Land Accountant', role_ids: [role.accountant], all_sites: true })]);
-  await signIn(LACC);
-  const ist = (await asSystem(`select (now() at time zone 'Asia/Kolkata')::date::text d`)).rows[0].d;
-  const LP = (await as(OWNER, `insert into public.land_parcels (site_id, title, village, khasra_no, area, owner_name, owner_phone,
-       owner_id_type, owner_id_number, bank_name, bank_account_no, bank_ifsc, lease_reg_no, lease_start, lease_end,
-       rent_amount, rent_frequency, next_due_date, responsible_id)
-     values ($1, 'Parcel A', 'Sadas', '112/3', 12.5, 'Mohan Lal Jat', '+91 98290 11111', 'aadhaar', 'XXXX XXXX 1234',
-       'SBI', '30012345678', 'SBIN0001234', 'REG/2024/551', '2024-04-01', '2049-03-31', 120000, 'yearly',
-       ($2::date + 30), $3) returning id`, [site['Sadas'], ist, LACC])).rows[0].id;
-  await expectValue('a new land record shows the rent as due soon', OWNER,
-    `select public.land_rent_status(p)->>'state' from public.land_parcels p where id = $1`, 'due_soon', [LP]);
-  await expectRows('the accountant sees the land record', LACC, `select 1 from public.land_parcels where id = $1`, 1, [LP]);
-  await expectRows('a technician does not', TECH, `select 1 from public.land_parcels where id = $1`, 0, [LP]);
-  await expectError('the accountant cannot add land records', LACC,
-    `insert into public.land_parcels (site_id, owner_name) values ($1, 'X Y')`, 'row-level security', [site['Sadas']]);
+  const mk = async (email, name, roles, extra = {}) => {
+    const u = await createAuthUser(email, name);
+    await asSystem(`update public.profiles set email = $2 where id = $1`, [u, email]).catch(() => {});
+    const r = await as(OWNER, `select public.admin_save_user($1, $2, true)`, [u, JSON.stringify({ full_name: name, role_ids: roles.map((k) => role[k]), ...extra })]);
+    await signIn(u);
+    return u;
+  };
+  const LACC = await mk('land.acc@diwakarsolar.test', 'Land Accountant', ['accountant'], { all_sites: true });
+  const LEGAL = await mk('land.legal@diwakarsolar.test', 'Land Legal', ['legal'], { all_sites: true });
+  const VIEW = await mk('land.view@diwakarsolar.test', 'Land Viewer', ['land_viewer'], { all_sites: true });
+  const MGMT = await mk('land.mgmt@diwakarsolar.test', 'Land Management', ['management'], { all_sites: true });
+  const PM = await mk('land.pm@diwakarsolar.test', 'Plant Manager Sadas', ['om_manager'], { site_ids: [site['Sadas']] });
+  const today = (await asSystem(`select (now() at time zone 'Asia/Kolkata')::date::text d`)).rows[0].d;
+  const v = async (uid, sql, params) => (await as(uid, sql, params)).rows[0]?.v;
 
-  // documents go into the document store, under the parcel and its plant
-  await expectOk('the lease deed is filed against the land record', OWNER,
-    `insert into public.documents (module_key, entity_type, entity_id, category, file_name, storage_path, site_id)
-     values ('land.records', 'land_parcel', $1::uuid, 'lease_deed', 'Lease deed.pdf', 'land.records/' || $1::text || '/a-Lease deed.pdf', $2)`, [LP, site['Sadas']]);
-  await expectRows('and the accountant can open it', LACC,
-    `select 1 from public.documents where entity_type = 'land_parcel' and entity_id = $1`, 1, [LP]);
-  await expectValue('the file store lets land viewers read it', LACC,
-    `select public.file_access('documents', 'land.records/' || $1 || '/a-Lease deed.pdf', 'read')`, true, [LP]);
-  await expectValue('and the technician not', TECH,
-    `select public.file_access('documents', 'land.records/' || $1 || '/a-Lease deed.pdf', 'read')`, false, [LP]);
+  // land, owners, leases: several per plant
+  const P1 = await v(OWNER, `insert into public.land_parcels (site_id, title, village, tehsil, district, khasra_no, area, ownership_type)
+    values ($1, 'Parcel A', 'Sadas', 'Pisangan', 'Ajmer', '214/2', 18.5, 'private_khatedari') returning id v`, [site['Sadas']]);
+  const P2 = await v(LEGAL, `insert into public.land_parcels (site_id, title, khasra_no, area) values ($1, 'Parcel B', '215', 9.25) returning id v`, [site['Sadas']]);
+  const P3 = await v(OWNER, `insert into public.land_parcels (site_id, title, khasra_no) values ($1, 'Thikariya land', '78/1') returning id v`, [site['Thikariya']]);
+  const O1 = await v(OWNER, `insert into public.land_owners (site_id, name, phone, email, id_type, account_holder, bank_name, ifsc, account_type)
+    values ($1, 'Mohan Lal Jat', '+91 98290 11111', 'mohan@example.com', 'aadhaar', 'Mohan Lal Jat', 'SBI', 'SBIN0001234', 'savings') returning id v`, [site['Sadas']]);
+  const O2 = await v(LEGAL, `insert into public.land_owners (site_id, name) values ($1, 'Kamla Devi') returning id v`, [site['Sadas']]);
+  const O3 = await v(OWNER, `insert into public.land_owners (site_id, name) values ($1, 'Gopal Singh') returning id v`, [site['Thikariya']]);
+  (await asSystem(`select count(*)::int n from public.land_parcels where site_id = $1`, [site['Sadas']])).rows[0].n === 2
+    ? ok('a plant holds several land parcels and landowners') : bad('parcels', '');
+  await expectError('a landowner of another plant cannot be put on the lease', OWNER,
+    `insert into public.land_leases (parcel_id, owner_id, start_date) values ($1, $2, '2025-01-01')`, 'same plant', [P1, O3]);
+
+  const L1 = await v(LEGAL, `insert into public.land_leases (parcel_id, owner_id, agreement_no, start_date, end_date, rent_amount, rent_frequency,
+      first_due_date, escalation_pct, escalation_every, escalation_effective)
+    values ($1, $2, 'AGR-1', '2025-01-01', '2027-12-31', 120000, 'yearly', '2025-01-10', 5, 1, '2026-01-01') returning id v`, [P1, O1]);
+  const sched = (await asSystem(`select due_date::text d, amount::int a from public.land_rent_installments where lease_id = $1 order by due_date`, [L1])).rows;
+  sched.map((r) => `${r.d}:${r.a}`).join(',') === '2025-01-10:120000,2026-01-10:126000,2027-01-10:132300'
+    ? ok('the rent schedule follows the lease: yearly, 5% escalation each year, nothing past the expiry') : bad('schedule', JSON.stringify(sched));
+  const L2 = await v(LEGAL, `insert into public.land_leases (parcel_id, owner_id, agreement_no, start_date, rent_amount, rent_frequency, first_due_date, responsible_id)
+    values ($1, $2, 'AGR-2', $3::date, 10000, 'monthly', $3::date + 30, $4) returning id v`, [P2, O2, today, LACC]);
+  const n2 = (await asSystem(`select count(*)::int n from public.land_rent_installments where lease_id = $1`, [L2])).rows[0].n;
+  n2 >= 23 && n2 <= 25 ? ok(`an open-ended monthly lease is scheduled two years ahead (${n2} installments)`) : bad('open schedule', String(n2));
+  const L3 = await v(OWNER, `insert into public.land_leases (parcel_id, owner_id, start_date, end_date, rent_amount, rent_frequency, custom_months)
+    values ($1, $2, '2026-01-01', '2027-01-01', 5000, 'custom', 4) returning id v`, [P3, O3]);
+  (await asSystem(`select string_agg(due_date::text, ',' order by due_date) s from public.land_rent_installments where lease_id = $1`, [L3])).rows[0].s
+    === '2026-01-01,2026-05-01,2026-09-01' ? ok('a custom rent period (every 4 months) is scheduled') : bad('custom', '');
+  await expectOk('changing the rent rebuilds the unpaid schedule', OWNER, `update public.land_leases set rent_amount = 6000 where id = $1`, [L3]);
+  await expectValue('with the new amount', OWNER, `select max(amount)::int from public.land_rent_installments where lease_id = $1`, 6000, [L3]);
+
+  // access
+  await expectRows('the plant manager sees the land of his plant', PM, `select 1 from public.land_parcels`, 2);
+  await expectRows('but not of other plants', PM, `select 1 from public.land_parcels where id = $1`, 0, [P3]);
+  await expectRows('a technician sees no land', TECH, `select 1 from public.land_parcels`, 0);
+  await expectError('a viewer cannot add land', VIEW, `insert into public.land_parcels (site_id, title) values ($1, 'X')`, 'row-level security', [site['Sadas']]);
+  await expectError('accounts cannot add land', LACC, `insert into public.land_parcels (site_id, title) values ($1, 'X')`, 'row-level security', [site['Sadas']]);
+  await expectRows('management cannot change a lease', MGMT, `update public.land_leases set remarks = 'x' where id = $1 returning id`, 0, [L1]);
+
+  // bank and ID details
+  await expectOk('accounts save the account and Aadhaar numbers (encrypted)', LACC,
+    `select public.land_set_owner_secrets($1, '1234 5678 9012', '30012345678')`, [O1]);
+  await expectValue('lists show only the last 4 digits', VIEW, `select id_last4 || '/' || account_last4 from public.land_owners where id = $1`, '9012/5678', [O1]);
+  await expectError('nobody reads the encrypted numbers directly', LACC, `select account_no_enc from app.land_owner_secrets`, 'permission denied');
+  await expectOk('a landowner can still be added and edited normally', LEGAL, `update public.land_owners set phone = '+91 98290 11112' where id = $1`, [O1]);
+  await expectValue('without touching the masked digits', VIEW, `select account_last4 from public.land_owners where id = $1`, '5678', [O1]);
+  await expectOk('nobody fakes the last digits or the verification by editing the row', LEGAL, `update public.land_owners set account_last4 = '0000', bank_status = 'verified' where id = $1`, [O1]);
+  await expectValue('(ignored)', VIEW, `select account_last4 || '/' || bank_status from public.land_owners where id = $1`, '5678/not_verified', [O1]);
+  (await asSystem(`select position('30012345678' in encode(account_no_enc, 'escape')) = 0 and account_no_enc is not null ok from app.land_owner_secrets where owner_id = $1`, [O1])).rows[0].ok
+    ? ok('the stored value is ciphertext, not the number') : bad('cipher', '');
+  await expectValue('accounts see the full numbers', LACC, `select (public.land_reveal_owner($1))->>'account_no'`, '30012345678', [O1]);
+  await expectValue('and every look is in the audit log', OWNER,
+    `select count(*)::int from public.audit_logs where action = 'land.secret_viewed' and entity_id = $1::text`, 1, [O1]);
+  await expectError('a viewer cannot', VIEW, `select public.land_reveal_owner($1)`, 'permission', [O1]);
+  await expectError('nor the plant manager', PM, `select public.land_reveal_owner($1)`, 'permission', [O1]);
+  await expectError('a wrong IFSC is refused', OWNER, `update public.land_owners set ifsc = 'SBI123' where id = $1`, 'check', [O1]);
+  await expectOk('accounts verify the bank account', LACC, `select public.land_verify_bank($1, 'verified')`, [O1]);
+
+  // documents
+  const doc = (mod, ent, id, cat, name) => `insert into public.documents (module_key, entity_type, entity_id, category, file_name, storage_path, site_id)
+    values ('${mod}', '${ent}', '${id}', '${cat}', '${name}', '${mod}/${id}/${cat}-${name}', '${site['Sadas']}')`;
+  await expectOk('legal files the lease deed', LEGAL, doc('land.documents', 'land_lease', L1, 'lease_deed', 'deed.pdf'));
+  await expectOk('and the landowner\'s Aadhaar (restricted)', LEGAL, doc('land.sensitive', 'land_owner', O1, 'owner_id', 'aadhaar.jpg'));
+  await expectError('a spreadsheet is not a land document', LEGAL, doc('land.documents', 'land_lease', L1, 'other', 'x.xlsx'), 'PDF, JPG');
+  await expectRows('the viewer sees the lease deed', VIEW, `select 1 from public.documents where entity_id = $1`, 1, [L1]);
+  await expectRows('but not the Aadhaar', VIEW, `select 1 from public.documents where entity_id = $1`, 0, [O1]);
+  await expectValue('not even by its file link', VIEW, `select public.file_access('documents', $1, 'read')`, false, [`land.sensitive/${O1}/owner_id-aadhaar.jpg`]);
+  await expectValue('accounts can open it', LACC, `select public.file_access('documents', $1, 'read')`, true, [`land.sensitive/${O1}/owner_id-aadhaar.jpg`]);
+  await expectValue('the viewer still sees that the ID proof is filed', VIEW,
+    `select count(*)::int from public.land_doc_presence() where entity_id = $1 and category = 'owner_id'`, 1, [O1]);
+  await expectValue('missing papers of lease 1: mauka muwana, survey report, bank details', VIEW,
+    `select string_agg(category, ',' order by category) from public.land_missing_documents() where lease_id = $1`,
+    'bank_details,mauka_muwana,surveyor_report', [L1]);
 
   // reminders
-  const alerts = async () => (await asSystem(`select app.send_land_rent_alerts() n`)).rows[0].n;
-  const notes = async (uid) => (await asSystem(`select title from public.notifications where user_id = $1 and entity_id = $2 order by created_at`, [uid, LP])).rows.map((r) => r.title);
-  await alerts();
-  (await notes(LACC)).join('|') === 'Land rent due in 30 days' && (await notes(OWNER)).length === 1
-    ? ok('30 days before the due date the accountant and the Super Admin are reminded') : bad('30-day alert', (await notes(LACC)).join('|'));
-  await alerts();
-  (await notes(LACC)).length === 1 ? ok('each reminder goes once') : bad('repeat alert', (await notes(LACC)).join('|'));
-  for (const [days, title] of [[15, 'Land rent due in 15 days'], [7, 'Land rent due in 7 days'], [0, 'Land rent due today'],
-                               [-1, 'Land rent overdue by 1 day'], [-7, 'Land rent overdue by 7 days']]) {
-    await asSystem(`update public.land_parcels set next_due_date = $2::date + $3::int where id = $1`, [LP, ist, days]);
-    await alerts();
-    const got = await notes(LACC);
-    got[got.length - 1] === title ? ok(`reminder: ${title}`) : bad(`alert ${days}`, got.join('|'));
+  const I1 = (await asSystem(`select id from public.land_rent_installments where lease_id = $1 order by due_date limit 1`, [L2])).rows[0].id;
+  const setDue = (d) => asSystem(`update public.land_rent_installments set due_date = $2::date + $3::int where id = $1`, [I1, today, d]);
+  const run = () => asSystem(`select app.send_land_reminders()`);
+  const last = async (u) => (await asSystem(`select title, priority from public.notifications where user_id = $1 and kind like 'land.rent%' order by created_at desc limit 1`, [u])).rows[0];
+  const count = async (u) => (await asSystem(`select count(*)::int n from public.notifications where user_id = $1 and kind like 'land.rent%'`, [u])).rows[0].n;
+  await setDue(30); await run();
+  const a30 = await last(LACC);
+  a30?.title === 'Upcoming rent: due in 30 days' && a30.priority === 'normal' ? ok('30 days before: upcoming rent reminder (normal) to accounts') : bad('30', JSON.stringify(a30));
+  (await last(PM))?.title === 'Upcoming rent: due in 30 days' ? ok('and to the plant manager of that plant') : bad('pm', '');
+  (await count(VIEW)) === 0 ? ok('not to a viewer') : bad('viewer', '');
+  const c1 = await count(LACC); await run();
+  (await count(LACC)) === c1 ? ok('the same reminder is never sent twice') : bad('dupe', '');
+  await expectValue('an email is queued for each recipient', OWNER,
+    `select count(*)::int > 0 from public.land_reminder_log where ref_id = $1 and channel = 'email' and status = 'queued'`, true, [I1]);
+  for (const [d, title, pr] of [[15, 'Rent reminder: due in 15 days', 'medium'], [7, 'Urgent rent reminder: due in 7 days', 'high'],
+    [0, 'Rent due today', 'high'], [-1, 'Overdue rent alert', 'critical'], [-8, 'Outstanding rent: overdue 8 days', 'critical']]) {
+    await setDue(d); await run();
+    const x = await last(LACC);
+    x?.title === title && x.priority === pr ? ok(`${title} (${pr})`) : bad(`alert ${d}`, JSON.stringify(x));
   }
-  await asSystem(`update public.land_parcels set next_due_date = $2::date - 3 where id = $1`, [LP, ist]);
-  const before = (await notes(LACC)).length;
-  await alerts();
-  (await notes(LACC)).length === before ? ok('no reminder on the days in between') : bad('in-between alert', (await notes(LACC)).join('|'));
-  await expectValue('the rent shows overdue', LACC,
-    `select public.land_rent_status(p)->>'state' from public.land_parcels p where id = $1`, 'overdue', [LP]);
+  await setDue(-3); const c2 = await count(LACC); await run();
+  (await count(LACC)) === c2 ? ok('no alert on the days in between') : bad('between', '');
 
   // payments
-  const due = (await asSystem(`select next_due_date::text d from public.land_parcels where id = $1`, [LP])).rows[0].d;
-  await expectError('a technician cannot record rent', TECH, `select public.land_record_payment($1, 1000)`, 'permission', [LP]);
-  await expectOk('the accountant records a part payment', LACC,
-    `select public.land_record_payment($1, 50000, null, 'bank_transfer', 'UTR123', null)`, [LP]);
-  await expectValue('the due stays, part paid, ₹70,000 to go', LACC,
-    `select (s->>'state') || '/' || (s->>'part_paid') || '/' || (s->>'balance') from (select public.land_rent_status(p) s from public.land_parcels p where id = $1) x`,
-    'overdue/true/70000.00', [LP]);
-  await expectOk('and the rest', LACC, `select public.land_record_payment($1, 70000, null, 'upi', 'UPI-77', null)`, [LP]);
-  await expectValue('the due paid in full moves the next due on by a year', LACC,
-    `select next_due_date = ($2::date + interval '1 year')::date from public.land_parcels where id = $1`, true, [LP, due]);
-  await expectRows('both payments are in the history', LACC, `select 1 from public.land_rent_payments where parcel_id = $1`, 2, [LP]);
-  await expectError('a payment cannot be dated in the future', LACC,
-    `select public.land_record_payment($1, 100, current_date + 5)`, 'future', [LP]);
-  await expectError('the accountant cannot remove a payment', LACC,
-    `select public.land_remove_payment((select id from public.land_rent_payments where parcel_id = $1 order by created_at desc limit 1))`, 'permission', [LP]);
-  await expectError('an earlier payment cannot be removed', OWNER,
-    `select public.land_remove_payment((select id from public.land_rent_payments where parcel_id = $1 order by created_at limit 1))`, 'latest', [LP]);
-  await expectOk('the latest payment is removed by an admin', OWNER,
-    `select public.land_remove_payment((select id from public.land_rent_payments where parcel_id = $1 order by created_at desc limit 1))`, [LP]);
-  await expectValue('and the due goes back', OWNER,
-    `select next_due_date::text from public.land_parcels where id = $1`, due, [LP]);
-  await expectOk('a quarterly rent moves on by three months', OWNER,
-    `update public.land_parcels set rent_frequency = 'quarterly', rent_amount = 50000 where id = $1`, [LP]);
-  await expectOk('once the due is paid', LACC, `select public.land_record_payment($1, 20000)`, [LP]);
-  await expectValue('(₹50,000 already paid + ₹20,000 covers ₹50,000)', OWNER,
-    `select next_due_date = ($2::date + interval '3 months')::date from public.land_parcels where id = $1`, true, [LP, due]);
+  await setDue(-8);
+  await expectError('a viewer cannot record rent', VIEW, `select public.land_record_payment($1, 1000, current_date)`, 'permission', [L2]);
+  await expectError('nor the plant manager', PM, `select public.land_record_payment($1, 1000, current_date)`, 'permission', [L2]);
+  await expectOk('accounts record a part payment', LACC, `select public.land_record_payment($1, 4000, current_date, 'upi', 'UTR1', null, $2)`, [L2, I1]);
+  await expectValue('the installment is partly paid and still overdue', LACC,
+    `select (s->>'status') || '/' || (s->>'overdue') || '/' || (s->>'balance')::numeric::int from (select public.land_inst_state(i) s from public.land_rent_installments i where id = $1) x`,
+    'partially_paid/true/6000', [I1]);
+  await setDue(-15); await run();
+  /part paid/.test((await asSystem(`select body from public.notifications where user_id = $1 and kind like 'land.rent%' order by created_at desc limit 1`, [LACC])).rows[0].body)
+    ? ok('reminders continue for the outstanding part') : bad('partial reminder', '');
+  await expectOk('the rest is paid', LACC, `select public.land_record_payment($1, 6000, current_date, 'bank_transfer', 'UTR2', null, $2)`, [L2, I1]);
+  await expectValue('the installment is paid', LACC, `select public.land_inst_state(i)->>'status' from public.land_rent_installments i where id = $1`, 'paid', [I1]);
+  await setDue(-22); const c3 = await count(LACC); await run();
+  (await count(LACC)) === c3 ? ok('reminders stop once it is paid in full') : bad('stopped', '');
+  await expectOk('one payment larger than an installment', LACC, `select public.land_record_payment($1, 25000, current_date, 'cheque', 'CHQ 1')`, [L2]);
+  await expectValue('is split over the next installments', LACC,
+    `select string_agg((public.land_inst_state(i)->>'status'), ',' order by due_date) from (select * from public.land_rent_installments where lease_id = $1 order by due_date limit 4) i`,
+    'paid,paid,paid,partially_paid', [L2]);
+  await expectError('more than everything due is refused', LACC, `select public.land_record_payment($1, 99999999, current_date)`, 'more than', [L2]);
+  await expectError('a payment cannot be dated in the future', LACC, `select public.land_record_payment($1, 100, current_date + 3)`, 'future', [L2]);
+  const PAY = (await asSystem(`select id from public.land_rent_payments where reference = 'UTR2'`)).rows[0].id;
+  await expectOk('accounts correct a payment\'s reference', LACC, `update public.land_rent_payments set reference = 'UTR2-corrected' where id = $1`, [PAY]);
+  await expectValue('the correction is in the audit trail', OWNER,
+    `select count(*)::int >= 1 from public.audit_logs where entity_table = 'land_rent_payments' and entity_id = $1::text and action like '%update%'`, true, [PAY]);
+  await expectError('accounts cannot approve their own entry', LACC, `select public.land_approve_payment($1, true)`, 'permission', [PAY]);
+  await expectOk('an admin switches payment approval on in the settings', OWNER,
+    `select public.land_save_settings((select value from public.app_settings where key = 'land') || '{"payment_approval": true}'::jsonb)`);
+  await expectError('a non-admin cannot change the settings', LACC, `select public.land_save_settings('{}'::jsonb)`, 'permission');
+  const PEND = (await as(LACC, `select (public.land_record_payment($1, 1000, current_date))[1] v`, [L2])).rows[0].v;
+  await expectValue('a new payment waits for approval', LACC, `select approval_status from public.land_rent_payments where id = $1`, 'pending', [PEND]);
+  await expectError('nobody approves it by editing the row', LACC, `update public.land_rent_payments set approval_status = 'approved' where id = $1`, 'Approve', [PEND]);
+  await expectOk('management approves it', MGMT, `select public.land_approve_payment($1, true, 'Checked with bank')`, [PEND]);
+  await expectValue('approved', LACC, `select approval_status from public.land_rent_payments where id = $1`, 'approved', [PEND]);
+  await expectOk('an admin voids a payment with the reason', OWNER, `select public.land_void_payment($1, 'Entered twice')`, [PEND]);
+  await expectRows('the voided payment stays in the history', LACC, `select 1 from public.land_rent_payments where id = $1 and deleted_at is not null`, 1, [PEND]);
+  await expectOk('manual reminder', LACC, `select public.land_send_reminder((select id from public.land_rent_installments i where lease_id = $1 and app.land_inst_paid(i.id) < amount order by due_date limit 1))`, [L2]);
+  await expectValue('is logged as manual', OWNER, `select count(*)::int > 0 from public.land_reminder_log where manual`, true);
+
+  // lease expiry and renewal
+  await asSystem(`update public.land_leases set end_date = $2::date + 90 where id = $1`, [L1, today]);
+  await run();
+  (await asSystem(`select title from public.notifications where user_id = $1 and kind like 'land.lease%' order by created_at desc limit 1`, [LACC])).rows[0]?.title
+    === 'Lease expires in 90 days' ? ok('lease expiry reminder 90 days before') : bad('lease 90', '');
+  await expectValue('no rent is scheduled past the expiry', OWNER,
+    `select max(due_date) < (select end_date from public.land_leases where id = $1) from public.land_rent_installments where lease_id = $1`, true, [L1]);
+  const L1b = (await as(LEGAL, `select public.land_renew_lease($1, $2::date + 91, $2::date + 91 + 365*3, 150000, 'yearly', null, 5, 1, 'AGR-1R') v`, [L1, today])).rows[0].v;
+  await expectValue('renewal: the old lease is marked renewed', OWNER, `select status from public.land_leases where id = $1`, 'renewed', [L1]);
+  await expectValue('the new one points to it, with the revised rent', OWNER,
+    `select (previous_lease_id = $2)::text || '/' || (select min(amount)::int from public.land_rent_installments where lease_id = $1) from public.land_leases where id = $1`,
+    'true/150000', [L1b, L1]);
+  await expectError('a lease cannot be renewed twice', LEGAL, `select public.land_renew_lease($1, current_date + 100, null, 1000)`, 'already', [L1]);
+  await asSystem(`update public.land_leases set end_date = $2::date - 1, start_date = '2025-01-01' where id = $1`, [L3, today]);
+  await run();
+  await expectValue('a lease past its expiry becomes expired', OWNER, `select status from public.land_leases where id = $1`, 'expired', [L3]);
+
+  // dashboard and history
+  const card = (await as(OWNER, 'select public.get_company_today() v')).rows[0].v.sections.find((x) => x.key === 'land');
+  card && card.route === '/land' ? ok(`the company dashboard shows a Land & Rent card (${card.headline})`) : bad('card', '');
+  await expectValue('activity history lists the changes', OWNER, `select count(*)::int > 5 from public.land_activity(null, 500)`, true);
+  await expectRows('the plant manager sees only his plant\'s reminders', PM,
+    `select 1 from public.land_reminder_log where site_id <> $1`, 0, [site['Sadas']]);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

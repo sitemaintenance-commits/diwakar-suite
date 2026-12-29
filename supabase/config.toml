@@ -91,3 +91,6 @@ verify_jwt = true
 # by "Sync now"; the function checks the caller itself.
 [functions.sheet-sync]
 verify_jwt = false
+
+[functions.land-reminders]
+verify_jwt = false
