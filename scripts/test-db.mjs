@@ -2500,6 +2500,24 @@ console.log('\nDaily Entry from the technicians\' Google Sheet');
     ? ok('and the sheet never overwrites a day edited in the suite')
     : bad('suite wins', JSON.stringify({ r4, c }));
   await expectError('only the sync (service key) may write sheet rows', OWNER, `select public.sync_generation_sheet('[]'::jsonb)`, 'permission denied');
+  {
+    const wday = (await asSystem(`select (current_date - 12)::text d`)).rows[0].d;
+    let hh = 10;
+    const w = async (weather, site) => {
+      const r = await sync([row({ date: wday, site, weather, submitted_at: `${wday}T${hh++}:30:00+05:30` })]);
+      const sid = site === 'Sadas' ? 'Sadas' : site;
+      return { r, weather: (await asSystem(`select g.weather from public.generation_records g join public.sites s on s.id = g.site_id
+        where s.name = $1 and g.gen_date = $2::date and g.deleted_at is null`, [sid, wday])).rows[0]?.weather };
+    };
+    const p1 = await w('Partly Cloudy', 'Sadas');
+    p1.weather === 'Partly Cloudy' ? ok('weather the forms offer (Partly Cloudy, Rainy) is accepted from the sheet') : bad('partly cloudy', JSON.stringify(p1));
+    const p2 = await w('rainy ', 'Sadas');
+    p2.weather === 'Rainy' ? ok('a different spelling is matched to the option') : bad('rainy', JSON.stringify(p2));
+    const p3 = await w('Foggy morning', 'Sadas');
+    p3.weather === 'Dusty / Hazy' ? ok('a weather word is matched to the nearest option') : bad('fog', JSON.stringify(p3));
+    const p4 = await w('Snow', 'Sadas');
+    p4.weather === null && p4.r ? ok('and an unknown word is left empty instead of stopping the sync') : bad('unknown weather', JSON.stringify(p4));
+  }
 }
 
 console.log('\nO&M site ranking (dashboard)');

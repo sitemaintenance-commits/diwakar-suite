@@ -72,8 +72,9 @@ Deno.serve(async (req) => {
       read.push(t.name);
     }
 
+    // A bad generation row must not stop the other sheets below from syncing.
     const { data: result, error } = await admin.rpc('sync_generation_sheet', { p_rows: rows });
-    if (error) throw new Error(error.message);
+    const generationError = error ? error.message : null;
 
     // Insolation from the office report's Insolation tab, so PR can be worked out.
     let insolation: Record<string, unknown> | null = null;
@@ -121,8 +122,10 @@ Deno.serve(async (req) => {
       }
     }
 
-    const summary = { at: new Date().toISOString(), by, tabs: read, rows: rows.length, ...(result as Record<string, unknown>), insolation, projects, team };
+    const summary = { at: new Date().toISOString(), by, tabs: read, rows: rows.length, ...(result as Record<string, unknown>), insolation, projects, team,
+      ...(generationError ? { error: generationError } : {}) };
     await admin.rpc('record_generation_sheet_sync', { p_summary: summary });
+    if (generationError) return json(req, { ...summary }, 500);
     return json(req, { ok: true, ...summary });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
